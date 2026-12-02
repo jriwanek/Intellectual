@@ -17,7 +17,7 @@ jobs:
       - run: pyright
       - run: pytest -q -k "not test_available_historical_8080_programs and not test_available_historical_8085_programs" --junitxml=test-results.xml
       - run: python -m build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ci-artifacts
