@@ -251,20 +251,54 @@ class Z80(CPU):
             restored = {str(k): int(v) for k, v in resumable.items()}
             prefix = restored.get("prefix", 0)
             opcode = restored.get("opcode")
-            if prefix == 0 and opcode in (0x02, 0x12):
+            if prefix == 0 and (opcode in (0x02, 0x0A, 0x12, 0x1A) or (
+                isinstance(opcode, int)
+                and (
+                    (0x70 <= opcode <= 0x77 and opcode != 0x76)
+                    or opcode in (0x46, 0x4E, 0x56, 0x5E, 0x66, 0x6E, 0x7E)
+                )
+            )):
                 final_stage = 2
                 data_stage = 1
+                required = (
+                    {"target"}
+                    if opcode in (0x0A, 0x1A, 0x46, 0x4E, 0x56, 0x5E, 0x66, 0x6E, 0x7E)
+                    else {"target", "data"}
+                )
+            elif prefix == 0 and opcode in (0xC1, 0xD1, 0xE1, 0xF1):
+                final_stage = 3
+                data_stage = 1
+                required = {"target"}
+            elif prefix in (0xDD, 0xFD) and opcode == 0xE1:
+                final_stage = 4
+                data_stage = 2
+                required = {"target"}
+            elif prefix == 0 and opcode == 0x36:
+                final_stage = 3
+                data_stage = 2
                 required = {"target", "data"}
-            elif prefix == 0 and opcode in (0x22, 0x32):
-                final_stage = 4 if opcode == 0x32 else 5
+            elif prefix == 0 and opcode in (0x22, 0x2A, 0x32, 0x3A):
+                final_stage = 4 if opcode in (0x32, 0x3A) else 5
                 data_stage = 3
-                required = {"target", "data"} if opcode == 0x32 else {
-                    "target", "data_low", "data_high"
-                }
-            elif prefix == 0xED and opcode in (0x43, 0x53, 0x63, 0x73):
+                if opcode == 0x32:
+                    required = {"target", "data"}
+                elif opcode in (0x2A, 0x3A):
+                    required = {"target"}
+                else:
+                    required = {"target", "data_low", "data_high"}
+            elif prefix in (0xDD, 0xFD) and opcode in (0x22, 0x2A):
                 final_stage = 6
                 data_stage = 4
-                required = {"target", "data_low", "data_high"}
+                required = {"target"} if opcode == 0x2A else {"target", "data_low", "data_high"}
+            elif prefix == 0xED and opcode in (
+                0x43, 0x4B, 0x53, 0x5B, 0x63, 0x6B, 0x73, 0x7B
+            ):
+                final_stage = 6
+                data_stage = 4
+                required = (
+                    {"target"} if opcode in (0x4B, 0x5B, 0x6B, 0x7B)
+                    else {"target", "data_low", "data_high"}
+                )
             else:
                 raise ValueError("invalid resumable Z80 store opcode")
             if restored.get("stage") not in range(1, final_stage):
@@ -354,10 +388,17 @@ class Z80(CPU):
         state = self._resumable_instruction
         if state is None:
             first = self._peek(self.pc)
-            if first in (0x02, 0x12, 0x22, 0x32):
+            if first in (
+                0x02, 0x0A, 0x12, 0x1A, 0x22, 0x2A, 0x32, 0x36, 0x3A,
+                0x46, 0x4E, 0x56, 0x5E, 0x66, 0x6E, 0x7E, 0xC1, 0xD1, 0xE1, 0xF1,
+            ) or (0x70 <= first <= 0x77 and first != 0x76):
                 prefix, opcode = 0, first
+            elif first in (0xDD, 0xFD) and self._peek((self.pc + 1) & 0xFFFF) in (
+                0x22, 0x2A, 0xE1
+            ):
+                prefix, opcode = first, self._peek((self.pc + 1) & 0xFFFF)
             elif first == 0xED and self._peek((self.pc + 1) & 0xFFFF) in (
-                0x43, 0x53, 0x63, 0x73
+                0x43, 0x4B, 0x53, 0x5B, 0x63, 0x6B, 0x73, 0x7B
             ):
                 prefix, opcode = 0xED, self._peek((self.pc + 1) & 0xFFFF)
             else:
@@ -376,43 +417,84 @@ class Z80(CPU):
 
         prefix = state.get("prefix", 0)
         opcode = state["opcode"]
-        final_stage = 6 if prefix == 0xED else (
-            2 if opcode in (0x02, 0x12) else (4 if opcode == 0x32 else 5)
-        )
+        if prefix in (0xED, 0xDD, 0xFD):
+            final_stage = 4 if opcode == 0xE1 else 6
+        elif opcode in (
+            0x02, 0x0A, 0x12, 0x1A, 0x46, 0x4E, 0x56, 0x5E, 0x66, 0x6E, 0x7E
+        ) or (0x70 <= opcode <= 0x77 and opcode != 0x76):
+            final_stage = 2
+        elif opcode in (0x36, 0xC1, 0xD1, 0xE1, 0xF1):
+            final_stage = 3
+        else:
+            final_stage = 4 if opcode in (0x32, 0x3A) else 5
         elapsed = 0
         while state["stage"] < final_stage:
             stage = state["stage"]
-            if prefix == 0xED:
+            if prefix in (0xED, 0xDD, 0xFD):
                 if stage == 0:
                     fetched = self._fetch(opcode=True)
-                    if fetched != 0xED:
+                    if fetched != prefix:
                         raise RuntimeError("resumable Z80 prefix stream changed")
                     base_tstates = 4
                 elif stage == 1:
                     fetched = self._fetch(opcode=True)
                     if fetched != opcode:
                         raise RuntimeError("resumable Z80 instruction stream changed")
+                    if opcode == 0xE1:
+                        state["target"] = self.sp
                     base_tstates = 4
+                elif opcode == 0xE1 and stage == 2:
+                    state["data_low"] = self._read(state["target"])
+                    base_tstates = 3
+                elif opcode == 0xE1:
+                    hi = self._read((state["target"] + 1) & 0xFFFF)
+                    self.sp = (state["target"] + 2) & 0xFFFF
+                    val = (hi << 8) | state["data_low"]
+                    setattr(self, "ix" if prefix == 0xDD else "iy", val)
+                    base_tstates = 3
                 elif stage == 2:
                     state["low"] = self._fetch()
                     base_tstates = 3
                 elif stage == 3:
                     state["high"] = self._fetch()
                     state["target"] = state["low"] | (state["high"] << 8)
-                    pair = {
-                        0x43: (self.b << 8) | self.c,
-                        0x53: (self.d << 8) | self.e,
-                        0x63: self._hl(),
-                        0x73: self.sp,
-                    }[opcode]
-                    state["data_low"] = pair & 0xFF
-                    state["data_high"] = pair >> 8
+                    if opcode in (0x22, 0x43, 0x53, 0x63, 0x73):
+                        if prefix in (0xDD, 0xFD):
+                            pair = self.ix if prefix == 0xDD else self.iy
+                        else:
+                            pair = {
+                                0x43: (self.b << 8) | self.c,
+                                0x53: (self.d << 8) | self.e,
+                                0x63: self._hl(),
+                                0x73: self.sp,
+                            }[opcode]
+                        state["data_low"] = pair & 0xFF
+                        state["data_high"] = pair >> 8
                     base_tstates = 3
                 elif stage == 4:
-                    self._write(state["target"], state["data_low"])
+                    if opcode in (0x2A, 0x4B, 0x5B, 0x6B, 0x7B):
+                        state["data_low"] = self._read(state["target"])
+                    else:
+                        self._write(state["target"], state["data_low"])
                     base_tstates = 3
                 else:
-                    self._write((state["target"] + 1) & 0xFFFF, state["data_high"])
+                    if opcode in (0x2A, 0x4B, 0x5B, 0x6B, 0x7B):
+                        hi = self._read((state["target"] + 1) & 0xFFFF)
+                        val = (hi << 8) | state["data_low"]
+                        if prefix == 0xDD:
+                            self.ix = val
+                        elif prefix == 0xFD:
+                            self.iy = val
+                        elif opcode == 0x4B:
+                            self.b, self.c = hi, state["data_low"]
+                        elif opcode == 0x5B:
+                            self.d, self.e = hi, state["data_low"]
+                        elif opcode == 0x6B:
+                            self._set_hl(val)
+                        else:
+                            self.sp = val
+                    else:
+                        self._write((state["target"] + 1) & 0xFFFF, state["data_high"])
                     self._set_wz((state["target"] + 1) & 0xFFFF)
                     base_tstates = 3
             else:
@@ -420,16 +502,56 @@ class Z80(CPU):
                     fetched = self._fetch(opcode=True)
                     if fetched != opcode:
                         raise RuntimeError("resumable Z80 instruction stream changed")
-                    if opcode in (0x02, 0x12):
-                        state["target"] = (self.b << 8) | self.c if opcode == 0x02 else (
+                    if opcode in (0x02, 0x0A, 0x12, 0x1A):
+                        state["target"] = (self.b << 8) | self.c if opcode in (0x02, 0x0A) else (
                             (self.d << 8) | self.e
                         )
-                        state["data"] = self.a
+                        if opcode in (0x02, 0x12):
+                            state["data"] = self.a
+                    elif opcode in (0x46, 0x4E, 0x56, 0x5E, 0x66, 0x6E, 0x7E):
+                        state["target"] = self._hl()
+                    elif opcode in (0xC1, 0xD1, 0xE1, 0xF1):
+                        state["target"] = self.sp
+                    elif 0x70 <= opcode <= 0x77:
+                        state["target"] = self._hl()
+                        state["data"] = self._rget(opcode & 7)
                     base_tstates = 4
-                elif opcode in (0x02, 0x12):
+                elif opcode in (0x0A, 0x1A):
+                    self.a = self._read(state["target"])
+                    self._set_wz((state["target"] + 1) & 0xFFFF)
+                    base_tstates = 3
+                elif opcode in (0x46, 0x4E, 0x56, 0x5E, 0x66, 0x6E, 0x7E):
+                    self._rset((opcode >> 3) & 7, self._read(state["target"]))
+                    base_tstates = 3
+                elif opcode in (0xC1, 0xD1, 0xE1, 0xF1) and stage == 1:
+                    state["data_low"] = self._read(state["target"])
+                    base_tstates = 3
+                elif opcode in (0xC1, 0xD1, 0xE1, 0xF1):
+                    hi = self._read((state["target"] + 1) & 0xFFFF)
+                    self.sp = (state["target"] + 2) & 0xFFFF
+                    lo = state["data_low"]
+                    if opcode == 0xC1:
+                        self.b, self.c = hi, lo
+                    elif opcode == 0xD1:
+                        self.d, self.e = hi, lo
+                    elif opcode == 0xE1:
+                        self._set_hl((hi << 8) | lo)
+                    else:
+                        self.a = hi
+                        self._set_f(lo)
+                    base_tstates = 3
+                elif opcode in (0x02, 0x12) or (0x70 <= opcode <= 0x77):
                     self._write(state["target"], state["data"])
-                    low_register = self.c if opcode == 0x02 else self.e
-                    self._set_wz((self.a << 8) | ((low_register + 1) & 0xFF))
+                    if opcode in (0x02, 0x12):
+                        low_register = self.c if opcode == 0x02 else self.e
+                        self._set_wz((self.a << 8) | ((low_register + 1) & 0xFF))
+                    base_tstates = 3
+                elif opcode == 0x36 and stage == 1:
+                    state["data"] = self._fetch()
+                    state["target"] = self._hl()
+                    base_tstates = 3
+                elif opcode == 0x36:
+                    self._write(state["target"], state["data"])
                     base_tstates = 3
                 elif stage == 1:
                     state["low"] = self._fetch()
@@ -439,25 +561,46 @@ class Z80(CPU):
                     state["target"] = state["low"] | (state["high"] << 8)
                     if opcode == 0x32:
                         state["data"] = self.a
-                    else:
+                    elif opcode == 0x22:
                         state["data_low"] = self.l
                         state["data_high"] = self.h
+                    base_tstates = 3
+                elif opcode == 0x3A:
+                    self.a = self._read(state["target"])
+                    self._set_wz((state["target"] + 1) & 0xFFFF)
                     base_tstates = 3
                 elif opcode == 0x32:
                     self._write(state["target"], state["data"])
                     self._set_wz((state["data"] << 8) | ((state["target"] + 1) & 0xFF))
                     base_tstates = 3
                 elif stage == 3:
-                    self._write(state["target"], state["data_low"])
+                    if opcode == 0x2A:
+                        state["data_low"] = self._read(state["target"])
+                    else:
+                        self._write(state["target"], state["data_low"])
                     base_tstates = 3
                 else:
-                    self._write((state["target"] + 1) & 0xFFFF, state["data_high"])
+                    if opcode == 0x2A:
+                        hi = self._read((state["target"] + 1) & 0xFFFF)
+                        self._set_hl((hi << 8) | state["data_low"])
+                    else:
+                        self._write((state["target"] + 1) & 0xFFFF, state["data_high"])
                     self._set_wz((state["target"] + 1) & 0xFFFF)
                     base_tstates = 3
 
             state["stage"] += 1
             state["cycle"] += 1
-            cycle_tstates = base_tstates + self.wait_states
+            if self._wait_sampler is not None:
+                kind = self._timing_events[-1]["kind"]
+                sampled_wait = 0
+                sample_t = 2
+                while self._wait_sampler(kind, state["cycle"], sample_t):
+                    sampled_wait += 1
+                    sample_t += 1
+                self._timing_events[-1]["sampled_wait"] = sampled_wait
+                cycle_tstates = base_tstates + sampled_wait
+            else:
+                cycle_tstates = base_tstates + self.wait_states
             elapsed += cycle_tstates
             if self._busreq_sampler is not None and self._busreq_sampler(
                 state["cycle"], cycle_tstates
@@ -488,15 +631,26 @@ class Z80(CPU):
             return self._step_resumable_store()
         if (
             self._busreq_sampler is not None
-            and self._wait_sampler is None
             and not self.halted
             and not self.pending_nmi
             and not (self.pending_int and self.iff1 and self.ei_delay == 0 and self.int_delay == 0)
             and (
-                self._peek(self.pc) in (0x02, 0x12, 0x22, 0x32)
+                self._peek(self.pc) in (
+                    0x02, 0x0A, 0x12, 0x1A, 0x22, 0x2A, 0x32, 0x36, 0x3A,
+                    0x46, 0x4E, 0x56, 0x5E, 0x66, 0x6E, 0x7E, 0xC1, 0xD1, 0xE1, 0xF1,
+                )
+                or (
+                    0x70 <= self._peek(self.pc) <= 0x77
+                    and self._peek(self.pc) != 0x76
+                )
+                or (
+                    self._peek(self.pc) in (0xDD, 0xFD)
+                    and self._peek((self.pc + 1) & 0xFFFF) in (0x22, 0x2A, 0xE1)
+                )
                 or (
                     self._peek(self.pc) == 0xED
-                    and self._peek((self.pc + 1) & 0xFFFF) in (0x43, 0x53, 0x63, 0x73)
+                    and self._peek((self.pc + 1) & 0xFFFF)
+                    in (0x43, 0x4B, 0x53, 0x5B, 0x63, 0x6B, 0x73, 0x7B)
                 )
             )
         ):
@@ -741,6 +895,9 @@ class Z80(CPU):
                         last_active = self._wait_sampler(kind, cycle, sample_t)
                         sample_t += 1
                 wait = extra_wait + sampled_wait
+                wait_flags = [True] * wait
+            elif "sampled_wait" in item:
+                wait = int(item["sampled_wait"])
                 wait_flags = [True] * wait
             elif external_cycle and self._wait_sampler is not None:
                 wait_flags = []
@@ -2485,11 +2642,11 @@ class Z80(CPU):
                 if bc_after:
                     self.f |= 0x04
                 xy = (result - half) & 0xFF
-                self.f |= xy & 0x28
+                self.f |= (xy & 0x08) | ((xy & 0x02) << 4)
             else:
                 self._write((self.d << 8 | self.e), value)
                 transfer_sum = (self.a + value) & 0xFF
-                self._set_f((self.f & 0xC1) | (transfer_sum & 0x28))
+                self._set_f((self.f & 0xC1) | (transfer_sum & 0x08) | ((transfer_sum & 0x02) << 4))
                 de = ((self.d << 8) | self.e) + (-1 if decrement else 1)
                 self.d, self.e = (de & 0xFFFF) >> 8, de & 0xFF
             hl = self._hl() - 1 if decrement else self._hl() + 1
@@ -2497,6 +2654,8 @@ class Z80(CPU):
             if not block_compare:
                 bc_after = (((self.b << 8) | self.c) - 1) & 0xFFFF
                 self.b, self.c = bc_after >> 8, bc_after & 0xFF
+                if bc_after:
+                    self.f |= 0x04
             bc_after = (self.b << 8) | self.c
             if (
                 repeat
@@ -2556,20 +2715,23 @@ class Z80(CPU):
         half_carry = bool(old_f & 0x10)
         carry = bool(old_f & 0x01)
 
+        # The correction is chosen the same way whether the previous operation was an addition
+        # or a subtraction (for invalid BCD too); N only decides whether it is added or taken
+        # away, and how H is formed.
+        correction = 0
+        if half_carry or (old_a & 0x0F) > 9:
+            correction |= 0x06
+        new_carry = carry
+        if carry or old_a > 0x99:
+            correction |= 0x60
+            new_carry = True
         if subtract:
-            correction = (0x06 if half_carry else 0) | (0x60 if carry else 0)
             result = (old_a - correction) & 0xFF
-            new_carry = carry
+            new_half_carry = half_carry and (old_a & 0x0F) < 6
         else:
-            correction = 0
-            if half_carry or (old_a & 0x0F) > 9:
-                correction |= 0x06
-            if carry or old_a > 0x99:
-                correction |= 0x60
             result = (old_a + correction) & 0xFF
-            new_carry = bool(correction & 0x60)
+            new_half_carry = (old_a & 0x0F) > 9
 
-        new_half_carry = bool((old_a ^ result ^ correction) & 0x10)
         self.a = result
         self._set_f(
             self._flag_szp(result)

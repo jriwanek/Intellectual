@@ -313,7 +313,11 @@ def test_native_timed_slice_matches_documented_state_count():
 
 
 def test_native_timed_inr_dcr_register_commits_flags_without_touching_carry():
-    for opcode, initial, expected, expected_ac in ((0x04, 0x0F, 0x10, 1), (0x05, 0x10, 0x0F, 1)):
+    for opcode, initial, expected, expected_ac in (
+        (0x04, 0x0F, 0x10, 1),
+        (0x05, 0x10, 0x0F, 0),  # borrow out of bit 3 clears AC
+        (0x05, 0x01, 0x00, 1),  # no borrow out of bit 3 sets AC
+    ):
         bus = MCS80Bus()
         bus.program[0x1000] = opcode
         cpu = Intel8080(bus)

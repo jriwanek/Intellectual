@@ -33,6 +33,14 @@ This environment is deliberately a test harness, not part of the production
 8080 machine model. CP/M is software surrounding the CPU, not an 8080
 peripheral.
 
+The implementation is shared with the 8085 harness in
+`emulator/testing/cpm_com.py`. Runs can return a partial result at the
+instruction limit, report progress, count T-states, and be checkpointed and
+resumed; `scripts/run_com.py` wraps this for the command line. See
+[validation-historical-run-tooling.md](validation-historical-run-tooling.md).
+Independent of these programs, [validation-8080-reference-model.md](validation-8080-reference-model.md)
+describes a second 8080 implementation the core is compared against.
+
 ## Reference results
 
 The known reference corpus reports these results for the 8080-compatible
@@ -62,3 +70,41 @@ This validation is intentionally kept separate from instruction-level unit
 and timing tests: passing a historical program exercises instruction semantics,
 stack/control flow, flags, memory access, I/O conventions, and the surrounding
 CP/M execution assumptions as one integrated workload.
+
+## Recorded results
+
+These results come from running the binaries on the emulator's 8080 core; they
+are emulator-agreement evidence, not hardware validation.
+
+| Program | Result | Instructions | T-states (table) |
+| --- | --- | --- | --- |
+| `TST8080.COM` | `CPU IS OPERATIONAL` | 646 | 4874 |
+| `8080PRE.COM` | `8080 Preliminary tests complete` | 1058 | 7787 |
+| `CPUTEST.COM` | `CPU TESTS OK` | 33,970,946 | 255,649,733 |
+
+The reference counts (651/4924, 1061/7817 and 255,653,383 cycles) also include
+the CP/M stub the reference emulator executes: each BDOS call runs `IN A,0` and
+`RET` (2 instructions, 20 T-states) and the warm boot runs one `OUT 0,A`
+(1 instruction, 10 T-states). This harness services BDOS directly, so adding
+that overhead to the measured totals reproduces all three reference figures
+exactly. `tests/test_historical_8080_software.py` checks this for `TST8080.COM`
+and `8080PRE.COM`.
+
+The harness `cycles` field is one unit per instruction (`step()` returns one
+functional instruction unit), not T-states; the T-state totals above are summed
+from `instruction_timing()`.
+
+Running `CPUTEST.COM` exposed three auxiliary-carry defects that the existing
+unit tests had encoded: `DCR`, `SUB`/`SBB`/`CMP`, and `ANA`/`ANI` on the 8080.
+Two groups of `8080EXM.COM` have been run on the 8080 core, using
+`scripts/exerciser_subset.py` to build a one-group image (the other 23 groups have not been
+run; the whole exerciser is billions of instructions):
+
+| Group | Result | CRC | Instructions |
+| --- | --- | --- | --- |
+| `dad <b,d,h,sp>` | `PASS!` | `14474ba6` | about 125 million |
+| `<daa,cma,stc,cmc>` | `PASS!` | `bb3f030c` | 136,844,018 |
+
+With the old `DAA` high-digit clause restored the `daa` group fails
+(`crc expected:bb3f030c found:701a0bb6`), so it confirms the fix independently of the
+reference model and the unit tests.

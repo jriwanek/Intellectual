@@ -64,7 +64,7 @@ records only; they are not current roadmap identifiers.
 - [x] Add exact ED timing regression coverage for RRD/RLD (18T) and `LD dd,(nn)` / `LD (nn),dd` (20T) decompositions.
 - [x] Add explicit high-impedance BUSACK representation in per-T-state traces.
 - [x] Provide BUSREQ/BUSACK ownership and callback sampling. The initial resumable unprefixed `LD (nn),A` / `LD (nn),HL` and ED `LD (nn),rr` store paths sample each completed M-cycle; other instruction forms retain instruction-boundary sampling and preserve their complete traces.
-- [ ] Expand resumable machine-cycle execution beyond unprefixed `LD (nn),A`, `LD (nn),HL`, and ED `LD (nn),rr` stores. These paths now suspend after each completed M-cycle, preserve pending writes in serialized CPU state, and resume them exactly once after BUSACK release. Other opcodes still use instruction-boundary callback sampling; callback-driven WAIT sampling is not yet integrated with the resumable path. The external bus-available `Tx` interval remains unconstrained time.
+- [ ] Expand resumable machine-cycle execution beyond unprefixed `LD (nn),A`, `LD (nn),HL`, `LD (HL),n`, `LD (HL),r`, DD/FD `LD (nn),IX/IY`, ED `LD (nn),rr` stores, and matching `LD A,(BC/DE/nn)`, `LD HL,(nn)`, DD/FD `LD IX/IY,(nn)`, ED `LD rr,(nn)` loads, `LD r,(HL)`, `POP rr`, and DD/FD `POP IX/IY`. These paths now suspend after each completed M-cycle, preserve pending writes in serialized CPU state, and resume them exactly once after BUSACK release. Other opcodes still use instruction-boundary callback sampling; callback-driven WAIT sampling is now integrated with the resumable store path. The external bus-available `Tx` interval remains unconstrained time.
 - [x] Validate IM 0 acknowledge/bus-vector behavior for supplied NOP, immediate-load, RST, and CALL opcodes; subsequent operand bytes use normal memory-read cycles.
 - [x] Validate remaining IM 0 multi-byte/prefix timing cases and variant-specific timing limits; ED and repeated DD/FD prefix acknowledge cases, rated-clock conversion, and state round-trip are now covered.
 
@@ -305,6 +305,12 @@ Validation: dedicated PROM tests pass; full-suite validation performed for this 
 - [x] GUI-001 — Workbench READY/WAIT controls, interrupt opcode/vector controls, and per-T-state bus-trace views for the 8080, 8085 and Z80; Z80 maskable interrupt request control
 - [x] GUI-002 — Export the active loaded/assembled program as binary or raw paper-tape image; retain physical punch-buffer export
 - [x] `CPU-8080-001` — Treat undocumented 8080 opcodes `CB`, `D9`, `DD`, `ED` and `FD` as `JMP`, `RET` and `CALL` aliases; retain one-byte NOP behavior for all twelve undocumented bytes on the 8085, including in its timed execution path.
+- [x] `CPU-8080-002` — Add an independent 8080 reference model and differential tests (every opcode, exhaustive ALU/`DAA`/`INR`/`DCR`/rotate flag sweeps and a 40,000-step lockstep) for the 8080 and 8085 cores; they found and fixed the `DCR`, `SUB`/`SBB`/`CMP`, `ANA`/`ANI` and `DAA` defects. See `docs/validation-8080-reference-model.md`.
+- [x] `CPU-8080-003` — Share one CP/M runner between the 8080 and 8085 historical harnesses with partial results at the instruction limit, progress and output callbacks, T-state counting, JSON checkpoint/resume, `scripts/run_com.py` and a scheduled workflow. `CPUTEST.COM` now passes on the 8080 core and reproduces the 255,653,383-cycle reference total. See `docs/validation-historical-run-tooling.md`.
+- [x] `BUS-MCS80-002` — Skip per-access transaction objects, the per-step timing observer and the unused timing event when nothing is observing; about 2.1 times faster on `CPUTEST.COM` with identical results. See `docs/bus-mcs80-unobserved-fast-path.md`.
+- [ ] `CPU-8080-004` — Run the remaining 23 `8080EXM.COM` groups and record the results (the `dad` and `daa` groups pass; see `docs/validation-8080-historical-software.md`).
+- [x] `CPU-Z80-004` — Add ZEXDOC/ZEXALL to `cpu_tests/ZEXALL`, run the Z80 through the shared CP/M runner (`historical_z80.py`, `--cpu z80`) and add `scripts/exerciser_subset.py`; 35 ZEXDOC groups and 7 ZEXALL groups pass, and ZEXALL found and fixed a Z80 `DAA` defect after subtractions. See `docs/validation-z80-historical-software.md`.
+- [ ] `CPU-Z80-005` — Run the remaining 32 ZEXDOC groups and 60 ZEXALL groups (the undocumented X/Y flag bits are the likeliest to differ) and investigate any CRC mismatch.
 - [x] `CPU-8008-001` — Complete byte-for-byte 8008 disassembly/assembler round trips for `RST`, `INP`, `OUT`, register `INC`/`DEC`, and alternate `HLT`/`RET`/`JMP`/`CAL` encodings
 - [x] PyQt6 GUI workbench and CPU/source/debugger integration
 - [x] 4004/4040/8008 serial console and external serial adapter
@@ -496,13 +502,13 @@ end-to-end validation.
 - [ ] 8080 historical software/conformance validation
   - [x] 10-56 add reusable CP/M COM harness and historical 8080 validation manifest
   - [x] 10-56 add optional execution checks for TST8080, 8080PRE, CPUTEST, and 8080EXM when external test media is supplied
-  - [ ] 10-56 USER ACTION: supply/run the historical binaries and record the actual execution results
+  - [ ] 10-56 USER ACTION: supply/run the historical binaries and record the actual execution results (partial: TST8080, 8080PRE and CPUTEST have been run on the emulator and pass; 8080EXM is still outstanding, see docs/validation-8080-historical-software.md)
 - [x] 8080 cycle/bus timing validation
   - [x] 10-51 independent opcode timing, machine-cycle, status/control, and conditional-path validation
 - [ ] 8085 historical software/conformance validation
   - [x] 10-57 add reusable CP/M COM harness and historical 8080/8085 validation manifest
   - [x] 10-57 add optional execution checks for TST8080, CPUTEST, and 8080EXM when external test media is supplied
-  - [ ] 10-57 USER ACTION: supply/run the historical binaries and record the actual 8085 execution results
+  - [ ] 10-57 USER ACTION: supply/run the historical binaries and record the actual 8085 execution results (partial: TST8080 and 8080PRE pass; CPUTEST has not been run to completion, and the 8085 core is known to diverge from the 8080 reference at ANA/ANI auxiliary carry, see docs/validation-8085-historical-software.md; 8080EXM is outstanding)
   - [x] 10-58 validate SIM/RIM, SID/SOD, and basic 8085 interrupt behavior against independent evidence
   - [x] 10-59 close software-side HOLD/HLDA boundary sequencing and bus-release regression coverage
   - [x] 10-67 persist common MCS-80/85 READY/HOLD/RESET bus-control state across machine save/load and reset
@@ -1247,8 +1253,8 @@ CPU integration phase.
 - [x] Model correction enable/check-only behavior, byte-mark read-modify-write, and write-zero memory initialization.
 - [x] Add DI/CBI strobe/latch state, error/CE state, save/load, non-consuming inspection, and regression coverage.
 - [x] Synchronize the Markdown and HTML peripheral inventories with the source tree.
-- [ ] Replace the functional SEC/DED codec boundary with the exact Intel 8206 modified-Hamming matrix when the full parity table is transcribed and independently validated.
-- [ ] Add multi-8206 master/slave partial-parity and 8207 ECC-mode plumbing after the documented 8206/8207 wiring is reconstructed.
+- [x] Replace the functional SEC/DED codec boundary with the exact Intel 8206 modified-Hamming matrix when the full parity table is transcribed and independently validated (completed in `PER-8206-001`).
+- [x] Add multi-8206 master/slave partial-parity and 8207 ECC-mode plumbing after the documented 8206/8207 wiring is reconstructed (completed in `PER-8206-001` / `PER-8207-001`).
 
 Validation: **7 dedicated 8206 regression tests passed; 1367 passed, 4 skipped** full-suite validation.
 
@@ -1294,7 +1300,7 @@ Validation: **8 dedicated DRAM-controller tests passed; 1355 passed, 4 skipped**
 - [x] Add regression coverage for the implemented functional boundaries.
 - [x] Add ED IM/RETN/RETI aliases, RRD/RLD, and repeated block-I/O operations.
 - [x] Complete the documented CB opcode matrix and exhaustive CB register-encoding regression coverage.
-- [ ] Complete remaining exhaustive opcode/prefix conformance against the Z80 instruction-set reference; DD/FD H/L substitution now has a complete `LD r,r'` matrix, IXH/IXL/IYH/IYL immediate loads and flag-writer Q propagation remain covered, repeated/mixed-prefix Q behavior before SCF/CCF and ED flag writers has expanded coverage, and WZ/MEMPTR wraparound plus not-taken conditional-CALL producers are covered. Continue the audit of less-common undocumented/prefix interactions and any WZ producers not yet independently verified. The taken `DJNZ` WZ/MEMPTR producer is covered and corrected in v0.98.00.
+- [ ] Complete remaining exhaustive opcode/prefix conformance against the Z80 instruction-set reference; DD/FD H/L substitution now has a complete `LD r,r'` matrix, IXH/IXL/IYH/IYL immediate loads and flag-writer Q propagation remain covered, repeated/mixed-prefix Q behavior before SCF/CCF and ED flag writers has expanded coverage, and WZ/MEMPTR wraparound plus not-taken conditional-CALL producers are covered. Continue the audit of less-common undocumented/prefix interactions and any WZ producers not yet independently verified. The taken `DJNZ` WZ/MEMPTR producer is covered and corrected in v0.98.00, and `LDI`/`LDD`/`CPI`/`CPD` Y/P-V flags plus undocumented ED aliases and `EX (SP),IX/IY` WZ are verified.
 - [x] Correct DDCB/FDCB indexed rotate/RES/SET result-copy behavior.
 - [x] Complete NMOS Z80 RETN opcode aliases and ED 16-bit memory transfer forms.
 - [x] Correct NMOS `CP` undocumented X/Y flags for register, immediate, and indexed forms.

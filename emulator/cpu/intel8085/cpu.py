@@ -59,7 +59,47 @@ class Intel8085(Intel8080):
         opcode &= 0xFF
         if opcode in (0xCB, 0xD9, 0xDD, 0xED, 0xFD):
             return replace(intel8080_instruction_timing(0x00), opcode=opcode)
-        return intel8080_instruction_timing(opcode, taken=taken)
+        timing = intel8080_instruction_timing(opcode, taken=taken)
+        fetch = Intel8080MachineCycle.FETCH
+        memory_read = Intel8080MachineCycle.MEMORY_READ
+        take = taken is None or taken
+
+        if (opcode & 0xC7) == 0xC2:  # Jcc: the 8085 skips the high address byte if false
+            if take:
+                return timing
+            return replace(timing, cycles=2, states=7, machine_cycles=(fetch, memory_read))
+        if (opcode & 0xC7) == 0xC4:  # Ccc: 18 states taken, 9 when the call is skipped
+            if take:
+                return replace(timing, states=18)
+            return replace(timing, cycles=2, states=9, machine_cycles=(fetch, memory_read))
+        if (opcode & 0xC7) == 0xC0:  # Rcc: 12 states taken, 6 when the return is skipped
+            return replace(timing, states=12 if take else 6)
+
+        # Fixed-length instructions whose 8085 state count differs from the 8080.
+        if opcode == 0x76:  # HLT
+            states = 5
+        elif (opcode & 0xCF) in (0x03, 0x0B) or opcode in (0xE9, 0xF9):  # INX/DCX, PCHL, SPHL
+            states = 6
+        elif (opcode & 0xC7) in (0x04, 0x05) and opcode not in (0x34, 0x35):  # INR/DCR r
+            states = 4
+        elif (
+            0x40 <= opcode <= 0x7F
+            and opcode != 0x76
+            and (opcode & 0x07) != 6
+            and ((opcode >> 3) & 0x07) != 6
+        ):  # MOV r,r
+            states = 4
+        elif opcode == 0xE3:  # XTHL
+            states = 16
+        elif opcode in (0xC5, 0xD5, 0xE5, 0xF5, 0xCD) or (opcode & 0xC7) == 0xC7:
+            states = timing.states + 1  # PUSH 12, RST 12, CALL 18
+        else:
+            return timing
+        return replace(timing, states=states)
+
+    def _and_auxiliary_carry(self, accumulator: int, value: int) -> int:
+        """The 8085 always sets AC for ANA/ANI, unlike the 8080."""
+        return 1
 
     def _execute(self, opcode: int) -> int:
         # These undocumented bytes remain one-byte NOPs on the 8085; do not

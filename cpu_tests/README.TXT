@@ -29,3 +29,14 @@ CPUTEST
     occurs during the "Begin Timing Test" and "End Timing Test"
     period. On a 2MHz 8080, the timing test period lasts about
     two minutes.
+
+ZEXALL/zexdoc.com and ZEXALL/zexall.com
+    Frank D. Cringle's Z80 instruction exercisers, from the YAZE-AG 2.51.3
+    release (GNU GPL v2; see ZEXALL/LICENSE, ZEXALL/README.md and the
+    included sources, which are byte-identical to the distribution; only its
+    .gitattributes is left out so git does not rewrite their line endings). ZEXDOC checks only the documented flag bits and ZEXALL
+    also checks the undocumented ones. Each group prints OK or ERROR with the
+    CRC it found and the CRC it expected. A complete run is billions of
+    instructions, so scripts/exerciser_subset.py can build an image that runs
+    only chosen groups.
+

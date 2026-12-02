@@ -33,7 +33,8 @@ manifest.
 - `0000h` termination/warm-boot handling.
 
 This is a test harness only. It does not add CP/M services to the 8085
-machine implementation.
+machine implementation. The runner is shared with the 8080 harness; see
+[validation-historical-run-tooling.md](validation-historical-run-tooling.md).
 
 ## 8085-specific validation boundary
 
@@ -62,3 +63,14 @@ The user must eventually supply and execute the historical test media through
 `INTELLECTUAL_8085_TEST_DIR`, then record the actual results. This is a
 manual/external validation step and must remain visible in the TODO list until
 those executions have actually been performed.
+
+## Known 8085 difference from the shared corpus
+
+`TST8080.COM` and `8080PRE.COM` pass on the 8085 core. `CPUTEST.COM` is derived
+from 8080 behavior. The 8080 sets the `ANA`/`ANI` auxiliary carry to the logical
+OR of bit 3 of the operands, while the 8085 always sets AC for AND, and the 8085
+core implements the 8085 behavior. In a lockstep run against an independent 8080
+interpreter, the 8085 core first diverges at an `ANA A` with A=00h (instruction
+33,814,325 of `CPUTEST.COM`). `CPUTEST.COM` has not been run to completion on the
+8085 core, so whether anything else differs is unknown. The 8085 behavior has not
+been confirmed against real 8085 hardware or traces.

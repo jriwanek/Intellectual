@@ -8,7 +8,7 @@ Intellectual is written in pure Python (3.12+). The emulation core has no
 third-party dependencies and is independent of any GUI toolkit; an optional
 desktop workbench is built with PyQt6.
 
-> **Status:** pre-1.0 (version 0.97.x). The APIs, save-state formats and
+> **Status:** pre-1.0 (version 0.98.x). The APIs, save-state formats and
 > device models are still evolving.
 >
 > **Development note:** Intellectual is developed with AI assistance. If

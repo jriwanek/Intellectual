@@ -53,7 +53,8 @@ def test_inr_dcr_preserve_carry_and_set_auxiliary_carry():
     cpu.step()
     assert cpu.b == 0x10 and cpu.auxiliary_carry == 1 and cpu.carry == 1
     cpu.step()
-    assert cpu.b == 0x0F and cpu.auxiliary_carry == 1 and cpu.carry == 1
+    # DCR from 0x10: the low nibble is zero, so there is a borrow out of bit 3 and AC clears.
+    assert cpu.b == 0x0F and cpu.auxiliary_carry == 0 and cpu.carry == 1
 
 
 def test_inx_dcx_and_sp():
@@ -412,7 +413,8 @@ def test_all_dcr_encodings_preserve_carry(opcode):
         assert bus.program[0x1010] == 0x0F
     else:
         assert cpu.registers8[cpu._register_index((opcode >> 3) & 7)] == 0x0F
-    assert cpu.auxiliary_carry == 1 and cpu.carry == 1
+    # 0x10 - 1 borrows out of bit 3, so the DCR auxiliary carry is clear.
+    assert cpu.auxiliary_carry == 0 and cpu.carry == 1
 
 
 @pytest.mark.parametrize("operation", range(8))
@@ -588,7 +590,8 @@ def test_add_and_sub_flag_model_exhaustive():
             result = (a - value) & 0xFF
             assert cpu.a == result
             assert cpu.carry == int(a < value)
-            assert cpu.auxiliary_carry == int((a & 0x0F) < (value & 0x0F))
+            # Subtraction adds the complement: AC is set when there is no borrow from bit 3.
+            assert cpu.auxiliary_carry == int((a & 0x0F) >= (value & 0x0F))
             assert (cpu.sign, cpu.zero, cpu.parity) == _reference_szp(result)
 
 
@@ -607,7 +610,7 @@ def test_inr_and_dcr_flag_model_exhaustive():
         cpu.step()
         result = (value - 1) & 0xFF
         assert cpu.b == result and cpu.carry == 1
-        assert cpu.auxiliary_carry == int((value & 0x0F) == 0)
+        assert cpu.auxiliary_carry == int((value & 0x0F) != 0)
         assert (cpu.sign, cpu.zero, cpu.parity) == _reference_szp(result)
 
 
@@ -699,3 +702,92 @@ def test_undocumented_control_flow_alias_timing_metadata(opcode, expected_states
     from emulator.cpu.intel8080.timing import instruction_timing
 
     assert instruction_timing(opcode).states == expected_states
+
+
+def test_dcr_sets_auxiliary_carry_when_there_is_no_borrow_from_bit_3():
+    # Regression for the Supersoft CPUTEST failure: DCR B (05h) with B=01h gives
+    # F=56h (Z, AC, P and the fixed bit) on a real 8080.
+    cpu, _ = cpu_with(0x05)
+    cpu.b = 0x01
+    cpu.step()
+    assert cpu.b == 0x00
+    assert (cpu.sign, cpu.zero, cpu.auxiliary_carry, cpu.parity, cpu.carry) == (0, 1, 1, 1, 0)
+
+
+@pytest.mark.parametrize(
+    ("opcode", "a", "operand", "borrow_in", "expected_ac"),
+    [
+        (0x90, 0x05, 0x02, 0, 1),  # SUB B: no borrow out of bit 3
+        (0x90, 0x02, 0x05, 0, 0),  # SUB B: borrow out of bit 3
+        (0x90, 0x03, 0x03, 0, 1),  # equal nibbles do not borrow
+        (0x98, 0x05, 0x04, 1, 1),  # SBB B: 5 - 4 - 1 does not borrow
+        (0x98, 0x05, 0x05, 1, 0),  # SBB B: 5 - 5 - 1 borrows
+        (0xB8, 0x05, 0x02, 0, 1),  # CMP B
+        (0xB8, 0x02, 0x05, 0, 0),  # CMP B
+    ],
+)
+def test_subtract_and_compare_auxiliary_carry_is_set_without_borrow_from_bit_3(
+    opcode, a, operand, borrow_in, expected_ac
+):
+    # Regression for the Supersoft CPUTEST failure: on a real 8080 `SUB B` leaves AC set
+    # when the low nibbles do not borrow.
+    cpu, _ = cpu_with(opcode)
+    cpu.a, cpu.b, cpu.carry = a, operand, borrow_in
+    cpu.step()
+    assert cpu.auxiliary_carry == expected_ac
+
+
+@pytest.mark.parametrize(
+    ("accumulator", "operand", "expected_ac"),
+    [
+        (0x00, 0x00, 0),  # CPUTEST case: ANA A with A=00h leaves AC clear
+        (0xF0, 0xF0, 0),  # bit 3 clear in both operands
+        (0x08, 0x00, 1),  # bit 3 set in the accumulator
+        (0x00, 0x08, 1),  # bit 3 set in the operand
+        (0xFF, 0xFF, 1),
+    ],
+)
+def test_ana_and_ani_auxiliary_carry_is_or_of_operand_bit_3_on_the_8080(
+    accumulator, operand, expected_ac
+):
+    cpu, _ = cpu_with(0xA0)  # ANA B
+    cpu.a, cpu.b = accumulator, operand
+    cpu.step()
+    assert cpu.auxiliary_carry == expected_ac and cpu.carry == 0
+
+    cpu, _ = cpu_with(0xE6, operand)  # ANI d8
+    cpu.a = accumulator
+    cpu.step()
+    assert cpu.auxiliary_carry == expected_ac and cpu.carry == 0
+
+
+@pytest.mark.parametrize(
+    ("accumulator", "carry", "aux", "expected_a", "expected_carry", "expected_aux"),
+    [
+        (0x0A, 0, 0, 0x10, 0, 1),  # 5 + 5 in BCD: 0Ah adjusts to 10h
+        (0x2C, 0, 0, 0x32, 0, 1),  # 29 + 03: only the low digit needs +6
+        (0x7F, 0, 0, 0x85, 0, 1),
+        (0x9A, 0, 0, 0x00, 1, 1),  # both digits adjust
+        (0x99, 0, 0, 0x99, 0, 0),  # already valid BCD
+        (0x15, 0, 1, 0x1B, 0, 0),  # AC adds 6 to the low digit even though it is below 10
+        (0x15, 1, 0, 0x75, 1, 0),  # CY adds 60h to the high digit
+        (0xA0, 0, 0, 0x00, 1, 0),
+    ],
+)
+def test_daa_adjusts_the_low_and_high_digits_independently(
+    accumulator, carry, aux, expected_a, expected_carry, expected_aux
+):
+    cpu, _ = cpu_with(0x27)
+    cpu.a, cpu.carry, cpu.auxiliary_carry = accumulator, carry, aux
+    cpu.step()
+    assert (cpu.a, cpu.carry, cpu.auxiliary_carry) == (expected_a, expected_carry, expected_aux)
+
+
+def test_daa_completes_two_digit_bcd_addition():
+    for left, right in ((0x05, 0x05), (0x29, 0x03), (0x48, 0x39), (0x99, 0x01)):
+        cpu, _ = cpu_with(0x80, 0x27)  # ADD B ; DAA
+        cpu.a, cpu.b = left, right
+        cpu.step()
+        cpu.step()
+        decimal = int(f"{left:x}") + int(f"{right:x}")
+        assert (cpu.a, cpu.carry) == (int(str(decimal % 100), 16), int(decimal >= 100))

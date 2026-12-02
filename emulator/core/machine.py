@@ -56,6 +56,39 @@ class Machine:
 
     def step(self) -> int:
         """Execute one CPU instruction with unified CPU/bus timing."""
+        memory, io = self.memory, self.io
+        if hasattr(memory, "wait_state_total") and hasattr(io, "wait_state_total"):
+            # Buses keep a running wait-state total, so no observer (and therefore no
+            # per-access transaction object) is needed just to measure this instruction.
+            waited = memory.wait_state_total + io.wait_state_total
+            cpu_cycles = int(self.cpu.step())
+            if cpu_cycles < 0:
+                raise ValueError("cpu_cycles must not be negative")
+            wait_states = memory.wait_state_total + io.wait_state_total - waited
+            self.last_timing = TimingResult(cpu_cycles, wait_states)
+        else:
+            self.last_timing = self._step_observing()
+        timing = self.last_timing
+        cycles = timing.total_cycles
+        for device in self.devices.values():
+            device.tick(cycles)
+        self.clock.advance(cycles)
+        has_handlers = getattr(self.events, "has_handlers", None)
+        if has_handlers is None or has_handlers("machine_timing"):
+            self.events.publish(
+                Event(
+                    "machine_timing",
+                    {
+                        "cpu_cycles": timing.cpu_cycles,
+                        "wait_states": timing.wait_states,
+                        "total_cycles": timing.total_cycles,
+                    },
+                )
+            )
+        return cycles
+
+    def _step_observing(self) -> TimingResult:
+        """Measure wait states with an observer, for buses without a running total."""
         accumulator = TimingAccumulator()
         self.memory.subscribe(accumulator.observe)
         self.io.subscribe(accumulator.observe)
@@ -64,22 +97,7 @@ class Machine:
         finally:
             self.memory.unsubscribe(accumulator.observe)
             self.io.unsubscribe(accumulator.observe)
-        self.last_timing = accumulator.result(cpu_cycles)
-        cycles = self.last_timing.total_cycles
-        for device in self.devices.values():
-            device.tick(cycles)
-        self.clock.advance(cycles)
-        self.events.publish(
-            Event(
-                "machine_timing",
-                {
-                    "cpu_cycles": self.last_timing.cpu_cycles,
-                    "wait_states": self.last_timing.wait_states,
-                    "total_cycles": self.last_timing.total_cycles,
-                },
-            )
-        )
-        return cycles
+        return accumulator.result(cpu_cycles)
 
     def tick(self, cycles: int = 1) -> None:
         if cycles < 0:

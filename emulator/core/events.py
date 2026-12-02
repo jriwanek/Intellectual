@@ -40,6 +40,10 @@ class EventBus:
         if handlers and handler in handlers:
             handlers.remove(handler)
 
+    def has_handlers(self, name: str) -> bool:
+        """Return whether anything is subscribed to ``name`` (so a publisher can skip the work)."""
+        return bool(self._handlers.get(name))
+
     def publish(self, event: Event) -> None:
         for handler in tuple(self._handlers.get(event.name, ())):
             handler(event)

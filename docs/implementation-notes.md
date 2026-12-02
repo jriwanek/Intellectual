@@ -73,6 +73,8 @@ The `8008-*.md` notes in this directory keep their own historical numbering.
 
 | ID | Note |
 | --- | --- |
+| CPU-8080-002 | [8080 reference model and differential tests](validation-8080-reference-model.md) |
+| CPU-8080-003 | [Historical program run tooling](validation-historical-run-tooling.md) |
 | 10-2 | [Intel 8080 functional instruction coverage](cpu-8080-instruction-coverage.md) |
 | CPU-8080-001 | [8080/8085 undocumented control-flow opcode behavior](cpu-8080-undocumented-opcodes.md) |
 | 10-3 | [Intel 8080 functional interrupt acceptance](cpu-8080-interrupts.md) |
@@ -107,6 +109,7 @@ The `8008-*.md` notes in this directory keep their own historical numbering.
 
 | ID | Note |
 | --- | --- |
+| CPU-Z80-004 | [Z80 historical validation: ZEXDOC and ZEXALL](validation-z80-historical-software.md) |
 | CPU-Z80-001 | [Z80 opcode, prefix, Q and WZ conformance audit](cpu-z80-prefix-conformance.md) |
 | CPU-Z80-002 | [Z80 strict timing-profile application](cpu-z80-strict-timing-profiles.md) |
 | CPU-Z80-002 | [Z80 timing-profile dispatch table](cpu-z80-timing-profile-table.md) |
@@ -137,6 +140,7 @@ The `8008-*.md` notes in this directory keep their own historical numbering.
 
 | ID | Note |
 | --- | --- |
+| BUS-MCS80-002 | [Unobserved bus fast path](bus-mcs80-unobserved-fast-path.md) |
 | 10-47 | [MCS-80/MCS-85 timer, bus, I/O, and interrupt plumbing](bus-mcs80-timer-io-interrupt-plumbing.md) |
 | 10-67 | [MCS-80/85 Bus-State Persistence Boundary](bus-mcs80-bus-state-boundary.md) |
 | 10-68 | [MCS-80 platform control-line API](bus-mcs80-platform-control-lines.md) |

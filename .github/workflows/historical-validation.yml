@@ -1,0 +1,53 @@
+name: historical-validation
+# Long-running validation against the historical CP/M CPU test programs. The regular CI job
+# excludes these because CPUTEST alone executes about 34 million instructions.
+on:
+  schedule:
+    - cron: "17 4 * * 1"  # Mondays 04:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  historical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - run: pip install -e .
+      # scripts/run_com.py exits 0 only when the program finishes and prints its expected output.
+      - name: 8080 core - TST8080
+        run: python scripts/run_com.py cpu_tests/TST8080.COM --t-states --progress 0
+      - name: 8080 core - 8080PRE
+        run: python scripts/run_com.py cpu_tests/8080PRE.COM --t-states --progress 0
+      - name: 8080 core - CPUTEST
+        run: python scripts/run_com.py cpu_tests/CPUTEST.COM --t-states --progress 10000000
+      # Single groups of the exercisers, built with scripts/exerciser_subset.py. The CLI exits 1
+      # if a group reports ERROR.
+      - name: 8080 core - 8080EXM dad and daa groups
+        run: |
+          python scripts/exerciser_subset.py cpu_tests/8080EXM.COM --select dad --select daa \
+            -o "$RUNNER_TEMP/exm.com"
+          python scripts/run_com.py "$RUNNER_TEMP/exm.com" --progress 100000000
+      - name: Z80 core - cheap ZEXDOC groups
+        run: |
+          args=""
+          for group in 16 19 22 23 24 27 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 \
+              52 53 54 55 56 63 64 65 66 67; do
+            args="$args --select $group"
+          done
+          python scripts/exerciser_subset.py cpu_tests/ZEXALL/zexdoc.com $args \
+            -o "$RUNNER_TEMP/zexdoc.com"
+          python scripts/run_com.py "$RUNNER_TEMP/zexdoc.com" --cpu z80 --progress 100000000
+      - name: Z80 core - ZEXALL daa and shift/rotate groups
+        run: |
+          python scripts/exerciser_subset.py cpu_tests/ZEXALL/zexall.com --select 13 --select 60 \
+            -o "$RUNNER_TEMP/zexall.com"
+          python scripts/run_com.py "$RUNNER_TEMP/zexall.com" --cpu z80 --progress 100000000
+      # CPUTEST and 8080EXM encode 8080 flag behaviour; the 8085 differs for ANA/ANI (see
+      # docs/validation-8085-historical-software.md), so only the programs that agree run here.
+      - name: 8085 core - TST8080
+        run: python scripts/run_com.py cpu_tests/TST8080.COM --cpu 8085 --progress 0
+      - name: 8085 core - 8080PRE
+        run: python scripts/run_com.py cpu_tests/8080PRE.COM --cpu 8085 --progress 0

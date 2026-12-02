@@ -25,10 +25,9 @@ class MCS80Bus:
         self.reset = False
         self.wait_states = 0
         self._transaction_observers = []
-        if self.memory is not None:
-            self.memory.subscribe(self._forward_transaction)
-        if self.io is not None:
-            self.io.subscribe(self._forward_transaction)
+        # Memory/IO transactions are forwarded only while someone is listening, so an
+        # unobserved machine does not build a transaction object for every bus access.
+        self._forwarding = False
 
     @property
     def integrated(self) -> bool:
@@ -37,10 +36,24 @@ class MCS80Bus:
     def subscribe_transactions(self, observer) -> None:
         if observer not in self._transaction_observers:
             self._transaction_observers.append(observer)
+            self._sync_forwarding()
 
     def unsubscribe_transactions(self, observer) -> None:
         if observer in self._transaction_observers:
             self._transaction_observers.remove(observer)
+            self._sync_forwarding()
+
+    def _sync_forwarding(self) -> None:
+        wanted = bool(self._transaction_observers)
+        if wanted == self._forwarding:
+            return
+        for bus in (self.memory, self.io):
+            if bus is not None:
+                if wanted:
+                    bus.subscribe(self._forward_transaction)
+                else:
+                    bus.unsubscribe(self._forward_transaction)
+        self._forwarding = wanted
 
     def _publish_transaction(self, transaction) -> None:
         for observer in tuple(self._transaction_observers):

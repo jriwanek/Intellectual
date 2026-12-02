@@ -542,12 +542,22 @@ class Intel8080(CPU):
         value &= 0xFF
         total = a - value - (borrow & 1)
         result = total & 0xFF
-        self.auxiliary_carry = int((a & 0x0F) < ((value & 0x0F) + (borrow & 1)))
+        # The 8080 subtracts by adding the complement, so AC is the carry out of bit 3:
+        # set when there is no borrow out of the low nibble.
+        self.auxiliary_carry = int((a & 0x0F) >= ((value & 0x0F) + (borrow & 1)))
         self.carry = int(total < 0)
         if store:
             self.accumulator = result
             self._set_szp(result)
         return result
+
+    def _and_auxiliary_carry(self, accumulator: int, value: int) -> int:
+        """Return the auxiliary carry set by ANA/ANI.
+
+        The 8080 sets AC to the logical OR of bit 3 of the two operands; the 8085
+        overrides this because it always sets AC for AND.
+        """
+        return int(((accumulator | value) & 0x08) != 0)
 
     def _logic(self, result: int, auxiliary_carry: int = 0) -> None:
         self.accumulator = result
@@ -594,8 +604,10 @@ class Intel8080(CPU):
             old = self._read_r(index)
             delta = 1 if (opcode & 1) == 0 else -1
             result = (old + delta) & 0xFF
+            # INR: AC is the carry out of bit 3. DCR adds 0xFF, so AC is set when
+            # there is no borrow out of bit 3 (the low nibble was nonzero).
             self.auxiliary_carry = (
-                int((old & 0x0F) == 0x0F) if delta == 1 else int((old & 0x0F) == 0)
+                int((old & 0x0F) == 0x0F) if delta == 1 else int((old & 0x0F) != 0)
             )
             self._write_r(index, result)
             self._set_szp(result)
@@ -614,7 +626,10 @@ class Intel8080(CPU):
             elif operation == 3:
                 self._sub(value, self.carry)
             elif operation == 4:
-                self._logic(self.accumulator & value, 1)
+                self._logic(
+                    self.accumulator & value,
+                    self._and_auxiliary_carry(self.accumulator, value),
+                )
             elif operation == 5:
                 self._logic(self.accumulator ^ value)
             elif operation == 6:
@@ -638,7 +653,10 @@ class Intel8080(CPU):
             elif operation == 3:
                 self._sub(value, self.carry)
             elif operation == 4:
-                self._logic(self.accumulator & value, 1)
+                self._logic(
+                    self.accumulator & value,
+                    self._and_auxiliary_carry(self.accumulator, value),
+                )
             elif operation == 5:
                 self._logic(self.accumulator ^ value)
             elif operation == 6:
@@ -847,7 +865,9 @@ class Intel8080(CPU):
         carry = self.carry
         if (old & 0x0F) > 9 or self.auxiliary_carry:
             correction |= 0x06
-        if old > 0x99 or self.carry or ((old & 0x0F) > 9):
+        # The high-digit correction depends on the original value and CY only: a low nibble
+        # above 9 is corrected by the +6 above and must not also trigger +0x60.
+        if old > 0x99 or self.carry:
             correction |= 0x60
             carry = 1
         total = old + correction
@@ -2346,8 +2366,9 @@ class _Intel8080NativeTimedInstruction:
         assert old is not None
         increment = (self.opcode & 1) == 0
         result = (old + (1 if increment else -1)) & 0xFF
+        # DCR adds 0xFF: AC is set when there is no borrow out of bit 3.
         self.cpu.auxiliary_carry = (
-            int((old & 0x0F) == 0x0F) if increment else int((old & 0x0F) == 0)
+            int((old & 0x0F) == 0x0F) if increment else int((old & 0x0F) != 0)
         )
         self.cpu._set_szp(result)
         if index == 6:
@@ -2366,7 +2387,10 @@ class _Intel8080NativeTimedInstruction:
         elif operation == 3:
             self.cpu._sub(value, self.cpu.carry)
         elif operation == 4:
-            self.cpu._logic(self.cpu.accumulator & value, 1)
+            self.cpu._logic(
+                self.cpu.accumulator & value,
+                self.cpu._and_auxiliary_carry(self.cpu.accumulator, value),
+            )
         elif operation == 5:
             self.cpu._logic(self.cpu.accumulator ^ value)
         elif operation == 6:

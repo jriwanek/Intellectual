@@ -49,6 +49,8 @@ class IOBus:
         self.port_width = port_width
         self._ports: dict[int, IOPort] = {}
         self._observers: list[Callable[[IOTransaction], None]] = []
+        # Wait states of every access made so far (see MemoryBus.wait_state_total).
+        self.wait_state_total = 0
 
     def subscribe(self, observer: Callable[[IOTransaction], None]) -> None:
         if observer not in self._observers:
@@ -85,7 +87,9 @@ class IOBus:
         entry = self._ports[port]
         value = entry.device.read(port) & 0xFF
         wait_states = self._access_wait_states(entry.device, "read", port)
-        self._publish(IOTransaction("read", port, value, entry.name, wait_states))
+        self.wait_state_total += wait_states
+        if self._observers:
+            self._publish(IOTransaction("read", port, value, entry.name, wait_states))
         return value
 
     def peek(self, port: int) -> int:
@@ -105,7 +109,9 @@ class IOBus:
         entry = self._ports[port]
         entry.device.write(port, value)
         wait_states = self._access_wait_states(entry.device, "write", port)
-        self._publish(IOTransaction("write", port, value, entry.name, wait_states))
+        self.wait_state_total += wait_states
+        if self._observers:
+            self._publish(IOTransaction("write", port, value, entry.name, wait_states))
 
     @staticmethod
     def _access_wait_states(device: IODevice, operation: str, port: int) -> int:

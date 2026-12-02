@@ -152,3 +152,13 @@ def test_undocumented_control_flow_alias_bytes_keep_8085_nop_timing_metadata():
         assert timing.opcode == opcode
         assert timing.states == 4
         assert timing.cycles == 1
+
+
+def test_8085_ana_and_ani_always_set_auxiliary_carry():
+    # Unlike the 8080 (AC = OR of bit 3 of the operands), the 8085 always sets AC for AND.
+    for program in ((0xA0,), (0xE6, 0x00)):  # ANA B / ANI 00h
+        c, b = cpu()
+        b.program[: len(program)] = bytes(program)
+        c.a, c.b, c.auxiliary_carry = 0x00, 0x00, 0
+        c.step()
+        assert c.auxiliary_carry == 1 and c.carry == 0

@@ -104,7 +104,7 @@ Reference table for the **Intel 4004, 4040, 8008, 8080 and 8085** ecosystems, em
 - Intel 1978 Component Data Catalog — https://bitsavers.computerhistory.org/components/intel/_dataBooks/1978_Intel_Component_Data_Catalog.pdf
 - Intel MCS-80/85 Family User’s Manual mirror — https://manuals.plus/m/5d08f75c75605fbda22afb5071c6a6a93f3e797aa7aa980fa658098ab0651325
 
-Prepared for the Intellectual emulator project. Markdown companion to `intel_early_cpu_peripherals.html`. Updated 2026-10-02; Intellectual version 0.97.46.
+Prepared for the Intellectual emulator project. Updated 2026-10-02; Intellectual version 0.97.46.
 
 ## Planned non-Intel display and UART families
 
@@ -129,7 +129,7 @@ The WD2001/WD2002 family implements DES encryption/decryption of 64-bit blocks u
 
 ## UART family reference
 
-See [`uart_8250_family_differences.html`](uart_8250_family_differences.html) for the comprehensive 8250/16450/16550 model comparison matrix.
+See [`uart_8250_family_differences.md`](uart_8250_family_differences.md) for the comprehensive 8250/16450/16550 model comparison matrix.
 
 
 Intel 8207 timing note: the model now exposes the documented synchronous processor-port AC timing boundaries and CFS-dependent AACK duration; this is standalone controller timing metadata, not 80286 CPU integration.
@@ -159,3 +159,26 @@ clock, SRT is 1–16 ms, HUT is 16–240 ms in 16 ms increments, and HLT is 2–
 in 2 ms increments. The model scales those logical intervals inversely with the
 configured CLK frequency; this remains timer metadata rather than a synthesized
 floppy bit-cell waveform or head/drive electrical model.
+
+
+## Notes carried over from the retired HTML edition
+
+These passages existed only in the former `intel_early_cpu_peripherals.html` (last updated 2026-09-24 for Intellectual v0.95.62) and were preserved when that file was converted to Markdown. Passages the Markdown edition already covers in newer form were not repeated.
+
+Historical classifications are conservative. “Direct” means explicitly documented with, or strongly associated with, the corresponding Intel family. “Later ecosystem” means useful to later compatible systems but not an original requirement for the CPU.
+
+### WPM timing/state boundary
+
+The 4040 timing adapter now distinguishes WPM from ordinary I/O writes and the machine save-state preserves the external WPM memory, selected page, nibble phase, and RPM F/L state.
+
+**WPM extension:** 4004/4040 bus-level external program-memory write path now models SRC addressing, externally selected page, and alternating lower/upper nibble writes; phase-level 4289/X1/X2/X3 timing remains deferred.
+
+### Historical work item H10-116: 4289 program-address/timing boundary correction
+
+The 4040-to-4289 timing boundary preserves the full 13-bit 4040 program address separately from the CPU's 12-bit logical PC field, propagates the active ROM bank into timing events, and propagates the current SRC register to the logical 4289 interface. The 4289's own 12-bit address pins remain unchanged.
+
+### Additional Intel 8206 and 8207 notes
+
+**8206 multi-chip boundary:** The implementation exposes the documented master/slave partial-parity flow and external XOR depth (0 levels for two devices, 1 for three, 2 for four or five). The complete global 32/48/64/80-bit syndrome matrix remains deferred pending reconstruction from Intel system documentation.
+
+**0.97.36 update:** Intel 8207 dual-port PSEL/PSEN logical switching is modeled: PSEL high selects Port A and low selects Port B; PSEN enables only the selected port, with mutually exclusive port enables. Exact electrical port-switching propagation delays remain deferred.

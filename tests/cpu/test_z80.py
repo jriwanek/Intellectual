@@ -5076,3 +5076,211 @@ def test_z84c00_cmos_variants_and_ed71_output():
     assert Z84C0008(b).clock_hz == 8_000_000
     assert Z84C0010(b).clock_hz == 10_000_000
     assert Z84C0020(b).clock_hz == 20_000_000
+
+
+@pytest.mark.parametrize("prefix,attr,value", [(0xDD, "ix", 0xABCD), (0xFD, "iy", 0x5678)])
+def test_z80_busreq_resumable_indexed_indirect_store_suspends_and_resumes(prefix, attr, value):
+    b = Bus(bytes([prefix, 0x22, 0x00, 0x30]))
+    cpu = Z80(b)
+    setattr(cpu, attr, value)
+    cpu.set_busreq_sampler(lambda machine_cycle, final_tstate: machine_cycle == 5)
+    trace = cpu.step_timed()
+    assert [(event.kind, event.tstates) for event in trace] == [
+        ("opcode_fetch", 4),
+        ("opcode_fetch", 4),
+        ("memory_read", 3),
+        ("memory_read", 3),
+        ("memory_write", 3),
+        ("busack", 0),
+    ]
+    assert b.mem[0x3000] == (value & 0xFF)
+    assert b.mem[0x3001] == 0
+    cpu.release_bus()
+    trace = cpu.step_timed()
+    assert [(event.kind, event.tstates) for event in trace] == [("memory_write", 3)]
+    assert b.mem[0x3001] == (value >> 8)
+    assert cpu.wz == 0x3001
+    assert cpu._resumable_instruction is None
+
+
+def test_z80_busreq_resumable_ld_hl_imm_and_reg_stores():
+    b = Bus(bytes([0x36, 0x99, 0x77]))
+    cpu = Z80(b)
+    cpu.h, cpu.l = 0x20, 0x00
+    cpu.a = 0x44
+    cpu.set_busreq_sampler(lambda machine_cycle, final_tstate: machine_cycle == 2)
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [
+        ("opcode_fetch", 4),
+        ("memory_read", 3),
+        ("busack", 0),
+    ]
+    assert b.mem[0x2000] == 0
+    cpu.release_bus()
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("memory_write", 3)]
+    assert b.mem[0x2000] == 0x99
+    cpu.set_busreq_sampler(lambda machine_cycle, final_tstate: machine_cycle == 1)
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("opcode_fetch", 4), ("busack", 0)]
+    cpu.release_bus()
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("memory_write", 3)]
+    assert b.mem[0x2000] == 0x44
+
+
+def test_z80_busreq_resumable_store_integrates_wait_sampler():
+    b = Bus(bytes([0x32, 0x00, 0x20]))
+    cpu = Z80(b)
+    cpu.a = 0x5A
+    samples = []
+    cpu.set_wait_sampler(
+        lambda kind, cycle, tstate: (
+            samples.append(("wait", kind, cycle, tstate))
+            or (cycle == 2 and tstate == 2)
+        )
+    )
+    cpu.set_busreq_sampler(
+        lambda machine_cycle, final_tstate: (
+            samples.append(("busreq", machine_cycle, final_tstate))
+            or machine_cycle == 2
+        )
+    )
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates, e.wait_states) for e in trace] == [
+        ("opcode_fetch", 4, 0),
+        ("memory_read", 4, 1),
+        ("busack", 0, 0),
+    ]
+    assert ("busreq", 2, 4) in samples
+    cpu.release_bus()
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates, e.wait_states) for e in trace] == [
+        ("memory_read", 3, 0),
+        ("memory_write", 3, 0),
+    ]
+    assert b.mem[0x2000] == 0x5A
+    assert cpu._resumable_instruction is None
+
+
+def test_z80_ldi_ldd_and_cpi_cpd_xy_and_pv_flags():
+    for op in (0xA0, 0xA8):
+        b = Bus([0xED, op])
+        b.mem[0x2000] = 0x0A  # A + (HL) = 0x0A -> bit 3=1 (X), bit 1=1 (Y)
+        cpu = Z80(b)
+        cpu.a = 0x00
+        cpu.h, cpu.l = 0x20, 0x00
+        cpu.d, cpu.e = 0x30, 0x00
+        cpu.b, cpu.c = 0x00, 0x02
+        cpu.step()
+        assert (cpu.f & 0x28) == 0x28
+        assert cpu.f & 0x04
+    for op in (0xA1, 0xA9):
+        b = Bus([0xED, op])
+        b.mem[0x2000] = 0x01  # A - (HL) = 0x02 -> bit 3=0 (X), bit 1=1 (Y)
+        cpu = Z80(b)
+        cpu.a = 0x03
+        cpu.h, cpu.l = 0x20, 0x00
+        cpu.b, cpu.c = 0x00, 0x01
+        cpu.step()
+        assert (cpu.f & 0x28) == 0x20
+        assert not (cpu.f & 0x04)
+
+
+def test_z80_undocumented_ed_aliases_and_wz_producers():
+    for op in (0x4C, 0x54, 0x5C, 0x64, 0x6C, 0x74, 0x7C):
+        cpu = Z80(Bus([0xED, op]))
+        cpu.a = 0x01
+        cpu.step()
+        assert cpu.a == 0xFF
+    for op, expected_im in ((0x4E, 0), (0x66, 0), (0x6E, 0), (0x76, 1), (0x7E, 2)):
+        cpu = Z80(Bus([0xED, op]))
+        cpu.im = 1 if expected_im != 1 else 0
+        cpu.step()
+        assert cpu.im == expected_im
+    for prefix, attr in ((0xDD, "ix"), (0xFD, "iy")):
+        b = Bus([prefix, 0xE3])
+        b.mem[0x4000], b.mem[0x4001] = 0x78, 0x56
+        cpu = Z80(b)
+        cpu.sp = 0x4000
+        setattr(cpu, attr, 0x1234)
+        cpu.step()
+        assert getattr(cpu, attr) == 0x5678
+        assert cpu.wz_valid and cpu.wz == 0x5678
+
+
+def test_z80_busreq_resumable_direct_and_indexed_loads_suspend_and_resume():
+    b = Bus(bytes([0x3A, 0x00, 0x20, 0xDD, 0x2A, 0x01, 0x20]))
+    b.mem[0x2000] = 0x77
+    b.mem[0x2001] = 0x34
+    b.mem[0x2002] = 0x12
+    cpu = Z80(b)
+    cpu.set_busreq_sampler(lambda machine_cycle, final_tstate: machine_cycle == 3)
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [
+        ("opcode_fetch", 4),
+        ("memory_read", 3),
+        ("memory_read", 3),
+        ("busack", 0),
+    ]
+    assert cpu.a == 0
+    cpu.release_bus()
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("memory_read", 3)]
+    assert cpu.a == 0x77
+    assert cpu.wz == 0x2001
+    cpu.set_busreq_sampler(lambda machine_cycle, final_tstate: machine_cycle == 5)
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [
+        ("opcode_fetch", 4),
+        ("opcode_fetch", 4),
+        ("memory_read", 3),
+        ("memory_read", 3),
+        ("memory_read", 3),
+        ("busack", 0),
+    ]
+    restored = Z80(b)
+    restored.load_state(cpu.save_state())
+    restored.set_busreq_sampler(lambda machine_cycle, final_tstate: False)
+    restored.release_bus()
+    trace = restored.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("memory_read", 3)]
+    assert restored.ix == 0x1234
+    assert restored.wz == 0x2002
+    assert restored._resumable_instruction is None
+
+
+def test_z80_busreq_resumable_pop_and_ld_r_hl_suspend_and_resume():
+    b = Bus(bytes([0xC1, 0xDD, 0xE1, 0x7E]))
+    b.mem[0x4000:0x4004] = bytes([0x34, 0x12, 0x78, 0x56])
+    b.mem[0x9000] = 0xAB
+    cpu = Z80(b)
+    cpu.sp = 0x4000
+    cpu.h, cpu.l = 0x90, 0x00
+    cpu.set_busreq_sampler(lambda machine_cycle, final_tstate: machine_cycle == 2)
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [
+        ("opcode_fetch", 4), ("memory_read", 3), ("busack", 0)
+    ]
+    cpu.release_bus()
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("memory_read", 3)]
+    assert (cpu.b << 8) | cpu.c == 0x1234
+    assert cpu.sp == 0x4002
+    cpu.set_busreq_sampler(lambda machine_cycle, final_tstate: machine_cycle == 3)
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [
+        ("opcode_fetch", 4), ("opcode_fetch", 4), ("memory_read", 3), ("busack", 0)
+    ]
+    cpu.release_bus()
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("memory_read", 3)]
+    assert cpu.ix == 0x5678
+    assert cpu.sp == 0x4004
+    cpu.set_busreq_sampler(lambda machine_cycle, final_tstate: machine_cycle == 1)
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("opcode_fetch", 4), ("busack", 0)]
+    cpu.release_bus()
+    trace = cpu.step_timed()
+    assert [(e.kind, e.tstates) for e in trace] == [("memory_read", 3)]
+    assert cpu.a == 0xAB

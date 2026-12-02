@@ -2,6 +2,140 @@
 
 ## Version 0.98.00 (in progress)
 
+### Validation tooling and performance
+
+- Added an independent 8080 reference model (`tests/cpu/reference_8080.py`) and
+  differential tests that compare the 8080 and 8085 cores against it for every
+  opcode, exhaustive ALU/`DAA`/`INR`/`DCR`/rotate flag sweeps and 40,000 instructions of
+  random code. They found the `DAA` defect above.
+- The 8080 and 8085 historical harnesses now share `emulator/testing/cpm_com.py`.
+  A run that hits the instruction limit keeps its partial result (`CPMInstructionLimit.result`,
+  or `raise_on_limit=False`), and runs can report progress, stream console output, count
+  T-states and be checkpointed and resumed. `scripts/run_com.py` is the command-line front
+  end, and `.github/workflows/historical-validation.yml` runs `TST8080`, `8080PRE` and
+  `CPUTEST` weekly.
+- `CPUTEST.COM` passes on the 8080 core, and its summed T-states reproduce the
+  255,653,383-cycle reference total once the reference emulator's CP/M stub is added.
+- Memory and I/O buses no longer build a transaction object for every access when nothing
+  is observing, `Machine.step` no longer subscribes a timing observer per instruction, and
+  `machine_timing` events are built only when subscribed. The 8080 core runs about 2.1
+  times faster on `CPUTEST.COM` (more on bus-heavy code) with identical results.
+
+### Exerciser support, the Z80 and the 8008 bus
+
+- ZEXDOC and ZEXALL are in `cpu_tests/ZEXALL` and run on the Z80 core through the shared CP/M
+  runner (`emulator/testing/historical_z80.py`, `scripts/run_com.py --cpu z80`). 35 ZEXDOC
+  groups and 7 ZEXALL groups pass against their own CRCs; five cheap groups of each run in the
+  normal test suite, and the rest of both exercisers is still to be run.
+- Fixed the Z80 `DAA` after a subtraction (N set): the correction was taken from the H and C
+  flags only, so invalid BCD digits were not corrected (A=0Ah stayed 0Ah instead of 04h) and H
+  was formed incorrectly. Found by ZEXALL's `<daa,cpl,scf,ccf>` group, which now passes, and
+  covered by an exhaustive test of all 65,536 accumulator and flag combinations.
+- `scripts/exerciser_subset.py` lists the test groups of 8080EXM, ZEXDOC or ZEXALL and builds
+  an image that runs only chosen ones. With it the `dad` and `daa` groups of 8080EXM were run:
+  both pass, and `daa` fails with the old `DAA` behaviour restored.
+- `scripts/run_com.py` now exits 1 when the program prints `ERROR` or `FAILED`; it previously
+  reported success for a failing exerciser it did not recognise.
+- The 8008 bus no longer builds a transaction per access when nothing is observing (about 1.9
+  times faster on a small loop, with identical timing).
+
+### Documentation: HTML reference notes converted to Markdown
+
+- Converted the 15 standalone HTML notes in `docs/` (the 4702A, 8107A/8210, 8202/8203,
+  8207, 8274, 8276, 8282/8283, 8291/8292, 8293, 8295, AM9518/Z8068, 8272 family, 8250
+  UART family and Z80 conformance notes) to Markdown with the same names and removed the
+  HTML originals. Table captions are kept as italic lines above their tables, the note
+  boxes became block quotes, and the interactive table filter in the peripheral reference
+  was dropped because Markdown has no equivalent.
+- `intel_early_cpu_peripherals.md` already existed and is newer than its HTML edition, so
+  it was kept as the source of truth. Only the passages that existed solely in the HTML
+  (WPM timing/state boundary, the H10-116 4289 address correction, the 8206 multi-chip
+  boundary, the 0.97.36 8207 PSEL/PSEN update and the classification definitions) were
+  appended under "Notes carried over from the retired HTML edition".
+- Updated the two stale `.html` references (this changelog and the UART link in the
+  peripheral reference).
+
+### 8080/8085 auxiliary-carry corrections
+
+- Fixed the `DCR` auxiliary carry on the 8080 and 8085 cores (functional and
+  native-timed paths): AC is now set when there is no borrow out of bit 3, as
+  `CPUTEST.COM` expects, instead of when there is one. `INR` was already correct.
+- Fixed the auxiliary carry of `SUB`/`SBB`/`CMP` and `SUI`/`SBI`/`CPI` the same way:
+  subtraction adds the complement, so AC is the carry out of bit 3.
+- Fixed `DAA` on the 8080 and 8085: the high-digit correction no longer also triggers
+  when only the low nibble is above 9, so 5 + 5 now adjusts to 10h (not 70h with carry)
+  and 29 + 03 to 32h (not 92h).
+- Fixed the 8080 `ANA`/`ANI` auxiliary carry: it is now bit 3 of (accumulator |
+  operand) on the 8080. The 8085 keeps always setting AC for AND.
+- With these fixes `CPUTEST.COM` prints `CPU TESTS OK` on the 8080 core, and its
+  summed T-states reproduce the 255,653,383-cycle reference total once the
+  reference emulator's CP/M stub overhead is added. The defects were found by
+  running the Supersoft `CPUTEST.COM` diagnostic (failing at tests 0011H and
+  017FH, then an `ANA` flag check). The unit tests that asserted the old
+  behavior were corrected and regression tests added.
+- Corrected `Intel8085.instruction_timing()` static metadata, which returned 8080
+  state counts for about 100 opcodes (for example `HLT` 5, `Jcc` not taken 7,
+  `Ccc` 18/9, `Rcc` 12/6, `XTHL` 16, `PUSH`/`RST`/`CALL` 12/12/18, `INX`/`DCX` 6,
+  register `INR`/`DCR`/`MOV` 4). It now agrees with the native-timed execution
+  path for every opcode, which a new test enforces.
+- Added a gated test that reproduces the TST8080 and 8080PRE reference instruction
+  and T-state totals from the 8080 timing table.
+
+### Z80 block-instruction flags and conformance
+
+- Fixed `LDI`/`LDD`/`LDIR`/`LDDR` and `CPI`/`CPD`/`CPIR`/`CPDR` so the
+  undocumented `Y` flag (bit 5 of `F`) is sourced from bit 1 of
+  `A + (HL)` / `A - (HL) - H` rather than bit 5.
+- Fixed `LDI`/`LDD` to set `P/V` when `BC` after decrement is nonzero.
+- Added regression coverage for `LDI`/`LDD`/`CPI`/`CPD` flags, undocumented
+  `ED` `NEG`/`IM` aliases, and `EX (SP),IX/IY` `WZ` updates.
+
+### Z80 resumable BUSREQ expansion and WAIT integration
+
+- Expanded resumable per-M-cycle execution to `LD (HL),n`, `LD (HL),r`,
+  DD/FD `LD (nn),IX/IY`, `LD A,(BC/DE/nn)`, `LD HL,(nn)`, DD/FD
+  `LD IX/IY,(nn)`, `ED` `LD rr,(nn)`, `LD r,(HL)`, `POP rr`, and DD/FD
+  `POP IX/IY`.
+- Integrated callback-driven `WAIT` sampling (`set_wait_sampler()`) with the
+  resumable M-cycle path so `BUSREQ` sees wait-extended `final_tstate` values
+  without double-sampling.
+
+### Z80 package reorganization and CP/M machine class
+
+- Reorganized `emulator/cpu/z80.py` and `emulator/cpu/z80_instructions.py`
+  into `emulator/cpu/zilogz80/{__init__.py,cpu.py,instructions.py,timing.py}`
+  to match the other CPU packages and updated all imports and docs.
+- Added `Z80CPMMachine` (`emulator/machines/z80.py`) providing a 64 KiB
+  CP/M 2.2-compatible flat-memory machine with `.COM` loading and interrupt
+  helpers, and updated the GUI controller to use it instead of
+  `GenericMachine`.
+
+### Peripherals, Z84C00 CMOS, tape codecs, and workbench fixes
+
+- Implemented `CPU-Z80-003` (`Z84C00*` CMOS variants, `min_clock_hz = 0`,
+  and CMOS `ED 71` `OUT (C),255` behavior).
+- Implemented `PER-6847-001` MC6847 internal 5x7 character ROM, SG4/SG6 pixel
+  generation, and Y/R-Y/B-Y `MC6847_PALETTE`.
+- Implemented `H10-122` Intel 8272 vs 8272A VCO Sync data-field timing
+  difference and updated `docs/fdc_8272_family_compatibility.md`.
+- Implemented `H5` historical tape codecs (`KCS_1200`, `CUTS_300`,
+  `TARBELL_1500`, `CASSETTE_PROFILES`, `get_cassette_profile`).
+- Fixed `EmulatorController.configure_machine()` `ram_banks=None` handling
+  when switching to MCS-4/40 CPUs, and kept `QApplication` alive in
+  `tests/gui/test_source_editor_gutter.py`.
+
+### Static analysis, CI, and documentation
+
+- Resolved remaining Pyright and Ruff findings across the CPU, device,
+  machine, GUI, and test modules.
+- Added `workflow_dispatch:` and `actions/upload-artifact@v4` to
+  `.github/workflows/ci.yml`, and skipped the long-running historical `.COM`
+  tests by default unless `INTELLECTUAL_8080_TEST_DIR` /
+  `INTELLECTUAL_8085_TEST_DIR` are set.
+- Updated `README.md` with an AI-assisted development note and credits/links
+  for the `cpu_tests/` binaries, and synchronized stale `H10-129` checkboxes
+  in `docs/TODO.md`.
+
 ### Z80 resumable BUSREQ for ED absolute register-pair stores
 
 - Added resumable per-M-cycle execution for `ED 43/53/63/73` (`LD (nn),BC/DE/HL/SP`).
@@ -368,15 +502,54 @@ per-T-state trace.
 - `emulator/cpu/intel{4004,4040,8008}/README.md`, leftover early-development
   notes; their unique content is in `docs/cpu-technical-reference.md`.
 
-## Earlier history
+## Earlier history (0.96.89 through 0.97.46)
 
-Entries for 0.96.89 through 0.97.46 were not recorded in this file. Some of
-that history survives elsewhere:
+Recovered from archive diffs (`0.97.00`–`0.97.07`), `docs/z80_timing.md`,
+`docs/TODO.md`, and development history. Builds `0.96.89`–`0.96.90`, `0.96.94`,
+`0.96.96`, `0.97.08`–`0.97.43`, and `0.97.46` lack recoverable archive diffs
+beyond the `0.97.38`/`0.97.39` `TODO.md` entries below.
 
-- `docs/z80_timing.md` has per-version entries for the Z80 timing work from
-  0.96.87 through 0.97.07, and 0.97.45.
-- `docs/TODO.md` has the 0.97.38 and 0.97.39 updates, reproduced below.
-- `docs/implementation-notes.md` indexes the design notes for completed work.
+### Version 0.97.45
+
+- Added Z80 timing profiles for DD/FD-prefixed conditional `CALL cc,nn`
+  across all eight conditions (taken 21T, not-taken 14T).
+
+### Version 0.97.44 (history-derived)
+
+- Recorded an inspection pass identifying remaining Z80 interrupt and
+  control-cycle timing edge cases.
+
+### Version 0.97.00–0.97.07 — Z80 timing refinement
+
+- **0.97.07**: Corrected ED block-I/O timing profiles to expose both M1
+  fetches separately plus the 1T internal clock, 4T I/O, and 3T memory
+  cycles.
+- **0.97.06**: Added terminal (16T) and repeat (21T, 5T internal repeat)
+  coverage across all ED block transfer, compare, and I/O families.
+- **0.97.05**: Separated CPU-generated 5T timing from external WAIT states
+  across ED block instructions.
+- **0.97.04**: Refined DDCB/FDCB timing into distinct bus cycles plus 2T
+  decode and 1T execution internal intervals (20T BIT, 23T RMW).
+- **0.97.03**: Corrected `LD (IX+d),n` and `LD (IY+d),n` to
+  `4T + 4T + 3T + 5T internal + 3T` (19T).
+- **0.97.02**: Classified the fifth T-state in NMI acknowledge as
+  `intrinsic_tstates=1` rather than external WAIT.
+- **0.97.01**: Isolated the 5T indexed address/decode interval from external
+  WAIT (`intrinsic_tstates=5`, `Z80TState.internal=True`).
+- **0.97.00**: Completed the ordinary 7T (`4T M1 + 3T`) WAIT matrix.
+
+### Version 0.96.91–0.96.99 — Z80 WAIT and intrinsic T-state classification
+
+- **0.96.99**: Added explicit `4T M1 + 3T` WAIT separation for 7T forms.
+- **0.96.98**: Classified the two automatic `int_ack` waits as
+  `intrinsic_tstates=2` (`internal=True`).
+- **0.96.97**: Added `wait_states` and `intrinsic_tstates` to
+  `Z80TimingEvent` and represented 6T single-M-cycle instructions cleanly.
+- **0.96.95**: Audited 5T M1 (`PUSH`, `RST`, taken `DJNZ`) and 16T ED
+  block-I/O profiles.
+- **0.96.93**: Added WAIT stretching to HALT refresh cycles.
+- **0.96.92**: Made NMI acknowledge WAIT-stretchable.
+- **0.96.91**: Refined I/O and `int_ack` WAIT sampling around automatic waits.
 
 ### Version 0.97.39 (recovered from `docs/TODO.md`)
 

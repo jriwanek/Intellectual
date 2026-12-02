@@ -57,6 +57,10 @@ class MemoryBus:
         self.address_width = address_width
         self._regions: list[MemoryRegion] = []
         self._observers: list[Callable[[MemoryTransaction], None]] = []
+        self._last_region: MemoryRegion | None = None
+        # Wait states of every access made so far. Machine.step reads the difference across
+        # one CPU step, so timing needs no per-access observer or transaction object.
+        self.wait_state_total = 0
 
     @property
     def address_limit(self) -> int:
@@ -92,11 +96,17 @@ class MemoryBus:
         self._regions.append(MemoryRegion(start, end, device, name))
 
     def read(self, address: int) -> int:
-        region = self._find(address)
+        region = self._last_region
+        if region is None or not region.start <= address <= region.end:
+            region = self._last_region = self._find(address)
         offset = address - region.start
-        value = region.device.read(offset) & 0xFF
-        wait_states = self._access_wait_states(region.device, "read", offset)
-        self._publish(MemoryTransaction("read", address, value, region.name, wait_states))
+        device = region.device
+        value = device.read(offset) & 0xFF
+        timing = getattr(device, "access_wait_states", None)
+        wait_states = 0 if timing is None else self._checked_wait_states(timing("read", offset))
+        self.wait_state_total += wait_states
+        if self._observers:
+            self._publish(MemoryTransaction("read", address, value, region.name, wait_states))
         return value
 
     def peek(self, address: int) -> int:
@@ -107,11 +117,17 @@ class MemoryBus:
     def write(self, address: int, value: int) -> None:
         if not 0 <= value <= 0xFF:
             raise ValueError("memory value must be an 8-bit integer")
-        region = self._find(address)
+        region = self._last_region
+        if region is None or not region.start <= address <= region.end:
+            region = self._last_region = self._find(address)
         offset = address - region.start
-        region.device.write(offset, value)
-        wait_states = self._access_wait_states(region.device, "write", offset)
-        self._publish(MemoryTransaction("write", address, value, region.name, wait_states))
+        device = region.device
+        device.write(offset, value)
+        timing = getattr(device, "access_wait_states", None)
+        wait_states = 0 if timing is None else self._checked_wait_states(timing("write", offset))
+        self.wait_state_total += wait_states
+        if self._observers:
+            self._publish(MemoryTransaction("write", address, value, region.name, wait_states))
 
     def reset(self) -> None:
         for region in self._regions:
@@ -136,14 +152,18 @@ class MemoryBus:
             region.device.load_state(saved["state"])
 
     @staticmethod
+    def _checked_wait_states(value: Any) -> int:
+        wait_states = int(value)
+        if wait_states < 0:
+            raise ValueError("device wait states must not be negative")
+        return wait_states
+
+    @staticmethod
     def _access_wait_states(device: MemoryDevice, operation: str, offset: int) -> int:
         timing = getattr(device, "access_wait_states", None)
         if timing is None:
             return 0
-        wait_states = int(timing(operation, offset))
-        if wait_states < 0:
-            raise ValueError("device wait states must not be negative")
-        return wait_states
+        return MemoryBus._checked_wait_states(timing(operation, offset))
 
     def wait_states(self, address: int, operation: str = "read") -> int:
         """Return device-defined wait states without performing an access."""

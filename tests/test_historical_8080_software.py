@@ -9,8 +9,12 @@ from pathlib import Path
 
 import pytest
 
+from emulator.cpu.intel8080.timing import instruction_timing
+from emulator.machines.intel8080 import Intel8080Machine
 from emulator.testing.historical_8080 import (
+    CPMBDOS,
     HISTORICAL_8080_PROGRAMS,
+    load_com,
     run_com,
     run_historical_directory,
 )
@@ -79,3 +83,46 @@ def test_available_historical_8080_programs():
             assert expected in result.text
         assert result.unsupported_bdos == ()
         assert result.terminated
+
+
+def _table_t_states(program: bytes) -> tuple[int, int, int]:
+    """Run a COM program and return (instructions, summed table T-states, BDOS calls)."""
+    machine = Intel8080Machine.create(clock_hz=2_000_000)
+    load_com(machine, program)
+    cpu = machine.cpu
+    cpu.pc, cpu.sp = 0x0100, 0xF000
+    bdos = CPMBDOS(machine)
+    instructions = t_states = 0
+    while instructions < 5_000_000:
+        if bdos.service():
+            continue
+        if cpu.pc == 0:
+            break
+        opcode = machine.memory.read(cpu.pc)
+        start = cpu.pc
+        machine.step()
+        instructions += 1
+        timing = instruction_timing(opcode)
+        if timing.conditional:
+            length = 3 if (opcode & 0xC7) in (0xC2, 0xC4) else 1
+            timing = instruction_timing(opcode, taken=cpu.pc != ((start + length) & 0xFFFF))
+        t_states += timing.states
+    return instructions, t_states, bdos.calls
+
+
+@pytest.mark.skipif(
+    HISTORICAL_DIR is None or not HISTORICAL_DIR.is_dir(),
+    reason="set INTELLECTUAL_8080_TEST_DIR to the historical CPU-test directory",
+)
+@pytest.mark.parametrize("filename", ["TST8080.COM", "8080PRE.COM"])
+def test_8080_timing_table_reproduces_reference_instruction_and_t_state_totals(filename):
+    path = HISTORICAL_DIR / filename
+    if not path.is_file():
+        pytest.skip(f"{filename} is not in the historical CPU-test directory")
+    reference = next(x for x in HISTORICAL_8080_PROGRAMS if x.filename == filename)
+    instructions, t_states, bdos_calls = _table_t_states(path.read_bytes())
+    # The reference counts also include the CP/M stub it executes: each BDOS call runs
+    # IN A,0 and RET (2 instructions, 20 T-states), and the warm boot runs one OUT 0,A
+    # (1 instruction, 10 T-states). This harness services BDOS directly instead.
+    assert instructions + 2 * bdos_calls + 1 == reference.expected_instructions
+    assert t_states + 20 * bdos_calls + 10 == reference.expected_cycles
