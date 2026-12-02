@@ -14,7 +14,8 @@ license-files = ["LICENSE.md"]
 # authors = [{ name = "Jasmine Iwanek", email = "jriwanek@gmail.com" }]
 keywords = [
     "emulator", "intel", "4004", "4040", "8008", "8080", "8085", "z80",
-    "mcs-4", "mcs-80", "vintage-computing", "retrocomputing",
+    "mcs-4", "mcs-40", "mcs-8", "mcs-80", "mcs-85",
+	"vintage-computing", "retrocomputing",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
