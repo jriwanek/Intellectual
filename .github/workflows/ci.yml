@@ -1,0 +1,26 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env: { QT_QPA_PLATFORM: offscreen }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - run: pip install -e .[dev,gui] build
+      - run: ruff check emulator tests
+      - run: pyright
+      - run: pytest -q -k "not test_available_historical_8080_programs and not test_available_historical_8085_programs" --junitxml=test-results.xml
+      - run: python -m build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-artifacts
+          path: |
+            dist/
+            test-results.xml
+          if-no-files-found: warn

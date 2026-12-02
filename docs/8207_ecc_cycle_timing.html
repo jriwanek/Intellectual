@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Intel 8207 ECC Cycle Timing</title></head>
+<body>
+<h1>Intel 8207 / 8206 ECC Cycle Timing</h1>
+<p>The 8206 September 1987 timing data gives a maximum 67 ns correction-path propagation boundary for the standard device. Intel's 80286 hardware documentation describes the 8207 ECC interface as using an additional wait state for the documented ECC-protected memory path.</p>
+<table border="1" cellpadding="5" cellspacing="0">
+<tr><th>Boundary</th><th>Value</th><th>Model</th></tr>
+<tr><td>8206 maximum correction propagation</td><td>67 ns</td><td>Exposed as <code>ecc_delay_ns</code></td></tr>
+<tr><td>Documented ECC bus contribution</td><td>1 wait state</td><td><code>access_wait_states()</code></td></tr>
+<tr><td>Clock conversion</td><td>ceil(67 ns / clock period)</td><td><code>ecc_wait_states_for_clock()</code></td></tr>
+</table>
+<h2>80286 processor-interface topology</h2>
+<p>Intel's 80286 Hardware Reference Manual, Figure 4-14, documents four fast-cycle 8207 arrangements: synchronous-status, asynchronous-status, synchronous-command, and asynchronous-command. The standalone model exposes these as <code>configure_interface()</code> modes and records whether the documented address latch is required. In the documented single-port synchronous-status arrangement the latch is not required; dual-port operation and the other arrangements retain the latch boundary.</p>
+<table border="1" cellpadding="5" cellspacing="0">
+<tr><th>Mode</th><th>Interface</th><th>Single-port address latch</th></tr>
+<tr><td>synchronous_status</td><td>Status</td><td>Not required</td></tr>
+<tr><td>asynchronous_status</td><td>Status</td><td>Required</td></tr>
+<tr><td>synchronous_command</td><td>Command</td><td>Required</td></tr>
+<tr><td>asynchronous_command</td><td>Command</td><td>Required</td></tr>
+</table>
+<p>The clock-conversion helper does not replace the documented one-wait-state 8207 interface. It provides a reusable timing boundary for future CPU/bus integrations without assuming a processor clock in the standalone memory device.</p>
+<p>Target-specific synchronous 8207/80286 waveforms remain deferred until a documented hardware configuration is selected.</p>
+<p>The 8202 controller boundary also exposes Intel's documented Advanced Read mode: REFRQ/ALE is repurposed for the 8085 ALE/status interface, so external transparent refresh requests are not accepted in that mode.</p></body></html>

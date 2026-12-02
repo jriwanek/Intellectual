@@ -1,0 +1,75 @@
+# Intellectual - early Intel microprocessor emulator
+# Copyright (C) 2026 Jasmine Iwanek
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from emulator.testing.historical_8085 import (
+    HISTORICAL_8085_PROGRAMS,
+    run_com,
+    run_historical_directory,
+)
+
+HISTORICAL_DIR = (
+    Path(os.environ["INTELLECTUAL_8085_TEST_DIR"])
+    if os.environ.get("INTELLECTUAL_8085_TEST_DIR")
+    else None
+)
+
+
+def test_cpm_com_environment_supports_8085_console_calls():
+    # LXI D,010Bh; MVI C,9; CALL 0005h; JMP 0000h; "HELLO$"
+    program = bytes(
+        (
+            0x11,
+            0x0B,
+            0x01,
+            0x0E,
+            0x09,
+            0xCD,
+            0x05,
+            0x00,
+            0xC3,
+            0x00,
+            0x00,
+            ord("H"),
+            ord("E"),
+            ord("L"),
+            ord("L"),
+            ord("O"),
+            ord("$"),
+        )
+    )
+    result = run_com(program, name="8085 CP/M BDOS smoke")
+    assert result.text == "HELLO"
+    assert result.terminated
+    assert result.unsupported_bdos == ()
+
+
+def test_historical_8085_manifest_contains_shared_8080_8085_corpus():
+    names = {entry.filename for entry in HISTORICAL_8085_PROGRAMS}
+    assert names == {"TST8080.COM", "CPUTEST.COM", "8080EXM.COM"}
+    assert (
+        next(x for x in HISTORICAL_8085_PROGRAMS if x.filename == "TST8080.COM").expected_cycles
+        == 4924
+    )
+
+
+@pytest.mark.skipif(
+    HISTORICAL_DIR is None or not HISTORICAL_DIR.is_dir(),
+    reason="set INTELLECTUAL_8085_TEST_DIR to the historical CPU-test directory",
+)
+def test_available_historical_8085_programs():
+    results = run_historical_directory(HISTORICAL_DIR)
+    assert results, "no historical 8085 test binaries found"
+    for filename, result in results.items():
+        reference = next(x for x in HISTORICAL_8085_PROGRAMS if x.filename == filename)
+        for expected in reference.expected_output:
+            assert expected in result.text
+        assert result.unsupported_bdos == ()
+        assert result.terminated

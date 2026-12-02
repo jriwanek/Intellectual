@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Intel 8293 GPIB Electrical Boundary</title></head><body>
+<h1>Intel 8293 GPIB Electrical Boundary</h1>
+<p>The emulator models the 8293 as a logical IEEE-488 transceiver. Intel documents GPIB bus inputs as TTL-compatible Schmitt-trigger receivers and GPIB outputs as capable of sinking 48 mA.</p>
+<table><tr><th>Parameter</th><th>Documented boundary</th><th>Model</th></tr>
+<tr><td>Input low</td><td>&le; 0.8 V</td><td>Metadata</td></tr>
+<tr><td>Input high</td><td>&ge; 2.0 V</td><td>Metadata</td></tr>
+<tr><td>Receiver hysteresis</td><td>400&ndash;600 mV</td><td>Metadata</td></tr>
+<tr><td>Nominal receiver transitions</td><td>1.0 V falling / 1.6 V rising</td><td>Schmitt helper</td></tr>
+<tr><td>Bus output low</td><td>&le; 0.5 V at 48 mA sink</td><td>Metadata</td></tr>
+<tr><td>Bus output high</td><td>&ge; 2.4 V</td><td>Metadata</td></tr>
+<tr><td>Bus-pin power-down leakage</td><td>&le; 10 &micro;A</td><td>Metadata</td></tr>
+<tr><td>IEEE-488 termination</td><td>Required by the bus implementation</td><td>External system property</td></tr></table>
+<h2>Scope</h2><p>No internal termination resistor network or analog transistor model is invented. Target-specific termination, cabling, power sequencing, and detailed analog loading remain deferred until a documented 8291/8292 system is selected.</p>
+<h2>Source</h2><p>Intel MCS-51 User's Manual, 8293 electrical characteristics and pin descriptions.</p>
+</body></html>

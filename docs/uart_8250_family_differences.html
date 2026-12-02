@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Intellectual — 8250/16450/16550 UART Family Differences</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.45;margin:0;background:#f5f5f5;color:#222}
+main{max-width:1500px;margin:2rem auto;padding:0 1rem 3rem;background:#fff}
+h1,h2{line-height:1.2} table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{border:1px solid #bbb;padding:.55rem;vertical-align:top;text-align:left}th{background:#eee;position:sticky;top:0} code{white-space:nowrap}.yes{font-weight:600}.no{opacity:.7}.small{font-size:.85rem;color:#555}.note{padding:.8rem;border-left:4px solid #777;background:#f1f1f1}
+</style>
+</head>
+<body>
+<main>
+<h1>8250 / 16450 / 16550 UART family differences</h1>
+<p>This document records the documented distinctions between the UART models represented by Intellectual's standalone UART family implementation. It deliberately separates documented silicon characteristics from emulator behavior. It does not treat later generic "16550-compatible" parts as if they were identical to the historical devices.</p>
+
+<h2>Model-by-model comparison</h2>
+<table>
+<thead><tr>
+<th>Model</th><th>Process / generation</th><th>CPU interface / timing distinction</th><th>Scratch register</th><th>RX/TX buffering</th><th>FIFO behavior</th><th>DMA / advanced features</th><th>Compatibility / notable distinction</th><th>Intellectual model</th>
+</tr></thead>
+<tbody>
+<tr><td><code>INS8250</code></td><td>Original NMOS-family device.</td><td>National documents distinguish it from 8250-B primarily by faster CPU-bus timing.</td><td>No documented scratch-register behavior in the original family boundary.</td><td>One-byte receiver holding register and one-byte transmitter holding register.</td><td>None.</td><td>No 16550-class FIFO/DMA feature set.</td><td>Original 8250 behavior; interrupt behavior has historical system-level compatibility implications.</td><td>One-byte-buffer base class; no scratch register.</td></tr>
+<tr><td><code>INS8250-B</code></td><td>NMOS-family speed variant.</td><td>Slower CPU-bus timing than the original INS8250 according to National's comparison note.</td><td>No.</td><td>One-byte.</td><td>None.</td><td>No 16550-class FIFO/DMA.</td><td>Functionally close to the original 8250; principal documented distinction is CPU-bus timing.</td><td><code>Intel8250B</code>; currently inherits the 8250A scratch-register behavior in code, and does not have the 8250A scratch-register behavior.</td></tr>
+<tr><td><code>INS82C50A</code></td><td>CMOS counterpart to INS8250A.</td><td>Generally follows INS8250A timing/function; CMOS-specific AC/reset behavior applies.</td><td>Yes.</td><td>One-byte.</td><td>None.</td><td>No 16550-class FIFO/DMA.</td><td>Functionally equivalent to INS8250A for the documented UART model; lower power.</td><td><code>Intel82C50A</code>.</td></tr>
+<tr><td><code>NS16C450</code></td><td>CMOS counterpart to NS16450.</td><td>Generally follows NS16450 timing/function; CMOS-specific AC/reset behavior applies.</td><td>Yes.</td><td>One-byte.</td><td>None.</td><td>No 16550-class FIFO.</td><td>Functionally equivalent to NS16450 for the documented UART model; lower power.</td><td><code>IntelNS16C450</code>.</td></tr>
+<tr><td><code>INS8250A</code></td><td>Revised NMOS/XMOS process.</td><td>Improved process and threshold/process-control characteristics; suitable for new designs in National's comparison.</td><td>Yes.</td><td>One-byte.</td><td>None.</td><td>No 16550-class FIFO.</td><td>Revision of the 8250 family; software-compatible family interface.</td><td><code>Intel8250A</code>; scratch register implemented.</td></tr>
+<tr><td><code>NS16450</code></td><td>Revised 8250A-family device, faster CPU-bus version.</td><td>Faster CPU-bus timing than INS8250A; intended for later/higher-speed systems.</td><td>Yes.</td><td>One-byte.</td><td>None.</td><td>No 16550-class FIFO; it is the one-byte-buffer predecessor to the 16550 family.</td><td>National describes it as compatible with the 8250-family software model.</td><td><code>Intel16450</code>; explicit one-byte-buffer model.</td></tr>
+<tr><td><code>NS16550</code></td><td>Early 16550 generation.</td><td>Faster family generation with the 16550 feature set.</td><td>Yes.</td><td>FIFO-capable architecture.</td><td>Nominally 16-byte RX/TX FIFOs, but the original FIFO implementation was essentially non-functional/unreliable.</td><td>DMA interface documented by National.</td><td>Important historical distinction: do not model it as a reliable 16550A. National specifically recommends the corrected NS16550AF instead.</td><td><code>Intel16550</code>; 16-byte FIFO capability marked unreliable and identified separately from 16550A.</td></tr>
+<tr><td><code>NS16550AF / 16550A</code></td><td>Corrected 16550 generation.</td><td>Faster CPU-bus timing and higher maximum baud-rate capability than NS16450 in National's comparison.</td><td>Yes.</td><td>16-byte RX/TX FIFOs when FIFO mode is enabled; one-byte-compatible mode on reset.</td><td>Functional 16-byte FIFOs; IIR FIFO identification bits indicate FIFO mode.</td><td>DMA interface documented; additional FIFO support reduces CPU service overhead.</td><td>Software-compatible with NS16450 and with software written for the original NS16550; corrected FIFO implementation is the major historical distinction.</td><td><code>Intel16550A</code>; reliable 16-byte FIFO.</td></tr>
+<tr><td><code>16550D</code></td><td>Later 16550A-family revision/identity.</td><td>Later production identity; exact vendor/process/timing differences must be tied to a particular manufacturer's data sheet.</td><td>Yes.</td><td>16-byte FIFO.</td><td>Functional 16-byte FIFO in the common 16550A-compatible register model.</td><td>16550A-compatible feature boundary.</td><td>Should not be used as a blanket synonym for every later 16550-compatible UART; vendor-specific variants can add features.</td><td><code>Intel16550D</code>; currently shares the 16550A functional FIFO model while retaining an explicit identity.</td></tr>
+<tr><td><code>TL16C550B</code></td><td>Texas Instruments 16550-family upgrade.</td><td>16550-compatible CPU interface; TI documents it as a functional upgrade of the TL16C450.</td><td>Yes.</td><td>16-byte RX/TX FIFOs; TL16C450-compatible mode after reset.</td><td>Functional FIFO mode.</td><td>TXRDY/RXRDY DMA signaling.</td><td>16550-family behavior without the TL16C550C automatic-flow-control enhancement.</td><td><code>TexasInstrumentsTL16C550B</code>.</td></tr>
+<tr><td><code>TL16C550C</code></td><td>Later TI 16550-family revision.</td><td>Up to 16 MHz clock at 5 V in the current TI data sheet.</td><td>Yes.</td><td>16-byte RX/TX FIFOs.</td><td>Functional FIFO mode with selectable receive trigger.</td><td>TXRDY/RXRDY DMA signaling.</td><td>Adds programmable automatic RTS/CTS flow control; MCR AFE enables automatic flow control.</td><td><code>TexasInstrumentsTL16C550C</code>; automatic CTS transmit gating and FIFO-level RTS control modeled.</td></tr>
+</tbody>
+</table>
+
+<h2>Feature matrix</h2>
+<table>
+<thead><tr><th>Feature</th><th>8250</th><th>8250-B</th><th>8250A</th><th>82C50A</th><th>16450</th><th>16C450</th><th>16550</th><th>16550A / AF</th><th>16550D</th><th>TL16C550B</th><th>TL16C550C</th></tr></thead>
+<tbody>
+<tr><td>Scratch register</td><td>No</td><td>No</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>RX/TX FIFO</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td><td>16-byte, unreliable</td><td>16-byte, functional</td><td>16-byte, 16550A-compatible</td><td>16-byte, functional</td><td>16-byte, functional</td></tr>
+<tr><td>Multiple pending interrupts</td><td>INTR pulses</td><td>INTR pulses</td><td>INTR remains asserted</td><td>INTR remains asserted</td><td>INTR remains asserted</td><td>INTR remains asserted</td><td>16550A-family behavior</td><td>INTR remains asserted</td><td>16550A-family behavior</td></tr>
+<tr><td>LSR bit 6 (TEMT)</td><td>Shift register empty</td><td>Shift register empty</td><td>Holding + shift empty</td><td>Holding + shift empty</td><td>Holding + shift empty</td><td>Holding + shift empty</td><td>Holding + shift empty</td><td>Holding + shift empty</td><td>Holding + shift empty</td></tr>
+<tr><td>FIFO IIR bits when enabled</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>IIR7=1, IIR6=0</td><td>IIR7=1, IIR6=1</td><td>16550A-compatible</td></tr>
+<tr><td>DMA interface</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No 16550-class DMA</td><td>No 16550-class DMA</td><td>Documented</td><td>Documented</td><td>16550A-family</td></tr>
+<tr><td>CMOS post-reset divisor rewrite</td><td>N/A</td><td>N/A</td><td>N/A</td><td><strong>Required</strong></td><td>N/A</td><td><strong>Required</strong></td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td></tr>
+<tr><td>Automatic RTS/CTS flow control</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td><td><strong>Yes</strong></td></tr>
+<tr><td>Maximum input clock in selected TI data sheet</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>Vendor-specific</td><td>16 MHz</td><td>16 MHz at 5 V</td></tr>
+<tr><td>Typical external clock maximum in AN-493</td><td>3.1 MHz</td><td>3.1 MHz</td><td>3.1 MHz</td><td>3.1 MHz class</td><td>3.1 MHz</td><td>3.1 MHz class</td><td>8 MHz</td><td>8 MHz</td><td>Vendor-specific</td></tr>
+</tbody>
+</table>
+
+<h2>Documented AC timing deltas</h2>
+<table>
+<thead><tr><th>Parameter</th><th>NS16550AF</th><th>NS16450</th><th>INS8250A</th><th>INS8250 / 8250-B</th></tr></thead>
+<tbody>
+<tr><td>tAR — RD/WR delay from address</td><td>30 ns max</td><td>60 ns max</td><td>80 ns max</td><td>110 ns max</td></tr>
+<tr><td>tCSW — WR delay from chip select</td><td>30 ns max</td><td>50 ns max</td><td>80 ns max</td><td>160 ns max</td></tr>
+<tr><td>tCSR — RD delay from chip select</td><td>30 ns max</td><td>50 ns max</td><td>80 ns max</td><td>110 ns max</td></tr>
+<tr><td>Read cycle delay</td><td>125–175 ns</td><td>500 ns</td><td>1735 ns max</td><td>1735 ns max</td></tr>
+<tr><td>Write cycle delay</td><td>150–200 ns</td><td>500 ns</td><td>1785 ns max</td><td>1785 ns max</td></tr>
+<tr><td>tDS — data setup</td><td>30 ns min</td><td>40 ns min</td><td>90 ns min</td><td>175 ns min (8250-B: 350 ns)</td></tr>
+<tr><td>tDH — data hold</td><td>30 ns min</td><td>40 ns min</td><td>60 ns min</td><td>60 ns min (8250-B: 100 ns)</td></tr>
+<tr><td>tRD — RD strobe width</td><td>125 ns min</td><td>125 ns min</td><td>175 ns min</td><td>175 ns (8250-B: 350 ns)</td></tr>
+<tr><td>tWR — WR strobe width</td><td>100 ns min</td><td>100 ns min</td><td>175 ns min</td><td>175 ns (8250-B: 350 ns)</td></tr>
+</tbody>
+</table>
+<p class="small">Values above are transcribed from National Semiconductor AN-493. The document's tables group NS16C450 with NS16450 and INS82C50A with INS8250A for most AC parameters; exact CMOS timing should be taken from the selected manufacturer's data sheet when electrical fidelity matters.</p>
+
+<h2>Important compatibility notes</h2>
+<ul>
+<li>National's 1989 Application Note 493 identifies seven then-current devices: INS8250, INS8250-B, INS8250A, NS16450, INS82C50A, NS16C450, and NS16550AF. It describes the original INS8250 and INS8250-B as functionally the same with different CPU-bus timing, and the NS16450 as the faster CPU-bus version of the INS8250A.</li>
+<li>The same document explicitly distinguishes the original NS16550 from the corrected NS16550AF: the original FIFO was essentially non-functional, while the AF is the corrected device. Software written for the NS16550 is described as compatible with the NS16550AF.</li>
+<li>The CMOS <code>INS82C50A</code> and <code>NS16C450</code> are important members of the broader family but are not currently separate Intellectual classes. They should be added as explicit models if CMOS process/power/electrical behavior becomes part of the target-system scope.</li>
+<li>The Texas Instruments TL16C550B/C are included as later vendor-specific 16550-family examples because their documented FIFO and flow-control differences are relevant to the emulator. The TL16C550C adds automatic RTS/CTS flow control and a documented 16 MHz input-clock limit at 5 V.</li>
+</ul>
+
+<h2>Sources</h2>
+<ul>
+<li><a href="https://bitsavers.org/components/national/_appNotes/AN-0493_A_Comparision_of_the_INS8250_NS16450_and_NS16550AF_Series_of_UARTs_Apr89.pdf">National Semiconductor Application Note 493 — A Comparison of the INS8250, NS16450 and NS16550AF Series of UARTs</a></li>
+<li><a href="https://www.ti.com/lit/ds/symlink/tl16c550c.pdf">Texas Instruments TL16C550C data sheet</a> — FIFO, automatic RTS/CTS flow control, clock, and interface behavior.</li>
+<li><a href="https://git.ti.com/cgit/ti-linux-kernel/ti-linux-kernel-next/tree/Documentation/devicetree/bindings/serial/8250.txt">Linux 8250 compatibility documentation</a> — compatibility cross-check only, not a primary historical source.</li>
+</ul>
+<p class="small">Prepared for the Intellectual emulator project. Updated 2026-09-24 for Intellectual v0.95.63.</p>
+</main>
+</body>
+</html>

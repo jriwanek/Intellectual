@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Intel 8291/8292 IEEE-488 State Model</title>
+<style>body{font-family:system-ui,sans-serif;line-height:1.45;margin:2rem;max-width:1100px}table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #999;padding:.4rem;text-align:left;vertical-align:top}code{background:#eee;padding:.1rem .25rem}</style></head>
+<body><h1>Intel 8291/8292 IEEE-488 State Model</h1>
+<p>This document records the logical IEEE-488 behavior implemented by Intellectual for the 8291/8291A talker/listener and 8292 controller boundary. It intentionally distinguishes protocol state from external 8293 electrical behavior.</p>
+<h2>8291A register organization</h2>
+<table><tr><th>Select</th><th>Read side</th><th>Write side</th><th>Modeled behavior</th></tr>
+<tr><td>0</td><td>Data-In</td><td>Data-Out</td><td>Receive/transmit byte path; BI/BO state.</td></tr>
+<tr><td>1</td><td>Interrupt Status 1</td><td>Interrupt Enable 1</td><td>BI, BO, ERR, DEC, END, GET, APT, CPT logical events.</td></tr>
+<tr><td>2</td><td>Interrupt Status 2</td><td>Interrupt Enable 2</td><td>Address-status, remote/local, lockout and serial-poll-complete state.</td></tr>
+<tr><td>3</td><td>Serial Poll Status</td><td>Serial Poll Mode</td><td>SRQS/status byte and request-service bit.</td></tr>
+<tr><td>4</td><td>Address Status</td><td>Address Mode</td><td>Addressed-role status and addressing mode.</td></tr>
+<tr><td>5</td><td>Command Pass Through</td><td>Auxiliary/command control</td><td>Undefined-command visibility; reset command compatibility.</td></tr>
+<tr><td>6</td><td>Address 0</td><td>Address 0/1</td><td>Primary/major address storage.</td></tr>
+<tr><td>7</td><td>Address 1</td><td>Address 1</td><td>Secondary/minor address storage.</td></tr></table>
+<h2>Implemented IEEE-488 message boundaries</h2>
+<table><tr><th>Message</th><th>8291 logical response</th></tr>
+<tr><td>MLA</td><td>Updates listener-addressed state when the primary address matches.</td></tr>
+<tr><td>MTA</td><td>Updates talker-addressed state when the primary address matches.</td></tr>
+<tr><td>UNL / UNT</td><td>Releases listener / talker addressing.</td></tr>
+<tr><td>DCL</td><td>Sets device-clear status.</td></tr>
+<tr><td>GET</td><td>Generates trigger state and GET status when addressed as listener.</td></tr>
+<tr><td>GTL</td><td>Returns the logical device to local control.</td></tr>
+<tr><td>LLO</td><td>Sets local-lockout state.</td></tr>
+<tr><td>REN</td><td>Sets remote state.</td></tr>
+<tr><td>SPE / SPD</td><td>Enters/leaves serial-poll mode.</td></tr>
+</table>
+<h2>Parallel poll</h2>
+<p>The model now has an explicit parallel-poll flag, enable state, assigned DIO bit, sense polarity, and a <code>parallel_poll_response()</code> operation. This is a logical protocol model; the 8293 and actual IEEE-488 wired-OR electrical response remain separate.</p>
+<h2>8291A-specific boundaries</h2>
+<p>The Intel 8291A documentation distinguishes it from the 8291 in several areas, including EOI treatment, interrupt behavior, DREQ clearing, serial-poll-complete handling, source-handshake holdoff, and automatic request-service clearing. These distinctions are documented here as implementation targets rather than claiming every silicon timing detail is reconstructed.</p>
+<h2>Remaining fidelity</h2>
+<ul><li>Complete all 8291A interface state-machine transitions, including secondary addressing modes 2/3.</li><li>Implement the complete auxiliary-command encoding.</li><li>Model exact source/acceptor handshake holdoffs and byte-level timing.</li><li>Model 8292's internal 8041 firmware rather than a logical controller abstraction.</li><li>Connect parallel-poll response to a multi-device wired bus and 8293 electrical behavior.</li></ul>
+<h2>Sources</h2>
+<p>Intel <em>8291A GPIB Talker/Listener</em>, Order Number 205248-002, November 1986; Intel iSBX 488 hardware reference for the 8291A/8292/8293 system relationship.</p>
+</body></html>

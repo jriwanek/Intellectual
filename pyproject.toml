@@ -1,0 +1,74 @@
+[build-system]
+# setuptools>=77 is required for PEP 639 SPDX license expressions.
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "intellectual"
+version = "0.98.00"
+description = "Extensible emulator and laboratory for early Intel microprocessor systems (MCS-4, MCS-8, MCS-80, MCS-85)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE.md"]
+# authors = [{ name = "Jasmine Iwanek", email = "jriwanek@gmail.com" }]
+keywords = [
+    "emulator", "intel", "4004", "4040", "8008", "8080", "8085", "z80",
+    "mcs-4", "mcs-80", "vintage-computing", "retrocomputing",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: System :: Emulators",
+]
+# The emulation core has no third-party runtime dependencies.
+dependencies = []
+
+[project.optional-dependencies]
+gui = [
+    "PyQt6>=6.7",
+]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "pyright>=1.1",
+]
+# GUI tests need PyQt6 and pytest-qt; run them with QT_QPA_PLATFORM=offscreen.
+test-gui = [
+    "PyQt6>=6.7",
+    "pytest-qt>=4.4",
+]
+all = [
+    "intellectual[gui,dev,test-gui]",
+]
+
+[project.gui-scripts]
+intellectual-gui = "emulator.gui.main_window:main"
+
+[tool.setuptools.packages.find]
+include = ["emulator*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Some test modules import shared helpers (for example the Z80 test Bus)
+# from sibling test files.
+pythonpath = ["tests/cpu"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# Run `ruff format` and `ruff check --fix` once, in a separate commit,
+# before enforcing this in CI.
+select = ["E", "F", "W", "I"]
+
+[tool.pyright]
+include = ["emulator"]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"

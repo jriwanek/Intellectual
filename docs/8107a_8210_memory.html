@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Intel 8107A / 8210 Memory Boundary</title></head>
+<body><h1>Intel 8107A / 8210 Memory Boundary</h1>
+<p>This document records the logical boundary added in v0.95.74. The Intel 8210 is a TTL-to-MOS level shifter and high-voltage clock driver intended for 8107A N-channel MOS memories; its O5 high-voltage function is therefore exposed as the logical CE/clock boundary in the emulator. The model does not claim to reproduce the analog +12 V waveform or a particular PCB wiring.</p>
+<h2>8107A model</h2><ul><li>4096 x 1-bit dynamic RAM</li><li>12-bit address space</li><li>Logical DIN/DOUT, WE, CS and high-voltage CE controls</li><li>64 refresh rows</li><li>2 ms refresh requirement</li><li>420 ns maximum access-time metadata</li></ul>
+<h2>Deferred</h2><ul><li>Target-specific address/data/clock wiring from an Intel memory-system schematic</li><li>Analog 8210 output current, clamp-diode and external-PNP dynamics</li><li>Undocumented exact 8107A cycle-time claims</li></ul>
+<h2>Sources</h2><ul><li>Intel 8080 Microcomputer Systems User’s Manual / component data: 8210 and 8107A descriptions and typical-system material.</li><li>Intel 1975/1976 component catalogs for the 8107A 4096 x 1-bit memory boundary.</li></ul></body></html>
